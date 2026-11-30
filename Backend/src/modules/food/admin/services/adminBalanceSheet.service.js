@@ -1,6 +1,7 @@
 import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
+import { getRiderSheet, settleRider } from './adminRiderSettlement.service.js';
 
 /**
  * What the platform owes each restaurant and rider, and paying it.
@@ -127,164 +128,12 @@ const emptyTotals = () => ({ entities: 0, orders: 0, grossSales: 0, commission: 
 // ─── Riders ──────────────────────────────────────────────────────────────────
 
 /**
- * Every rider with a non-zero balance in the period.
- *
- * A rider's balance can be negative, and that is the point of showing it. On a
- * cash order the rider physically holds the customer's money, so the platform
- * is owed it back; net it against what they earned and a rider who did mostly
- * COD work may owe more than they are due. Paying out the earnings alone and
- * chasing the cash separately is how float goes missing.
+ * Every rider with activity in the period or anything outstanding now, from
+ * the same running account as the rider app (adminRiderSettlement.service.js).
  */
 export async function getRiderBalances(query = {}) {
-    const { start, end } = parsePeriod(query);
-
-    // The whole week, paid and unpaid. Only unpaid orders were counted, so a
-    // rider paid mid-week vanished from it, and a week with everything paid
-    // read as a week with no earnings at all.
-    const [byPaid, bonusRiders] = await Promise.all([
-        prisma.foodTransaction.groupBy({
-            by: ['deliveryPartnerId', 'isRiderSettled'],
-            where: { ...periodWhere(start, end), deliveryPartnerId: { not: null } },
-            _sum: { riderShare: true },
-            _count: { _all: true },
-        }),
-        // A rider whose only money this week is a bonus or an add-on.
-        prisma.deliveryBonusTransaction.findMany({
-            where: { createdAt: { gte: start, lte: end } },
-            select: { deliveryPartnerId: true },
-            distinct: ['deliveryPartnerId'],
-        }),
-    ]);
-
-    const tally = new Map();
-    const at = (id) => {
-        if (!tally.has(id)) tally.set(id, { deliveries: 0, earned: 0, unpaid: 0, paid: 0 });
-        return tally.get(id);
-    };
-    for (const g of byPaid) {
-        const t = at(g.deliveryPartnerId);
-        const share = num(g._sum.riderShare);
-        t.deliveries += g._count._all;
-        t.earned += share;
-        if (g.isRiderSettled) t.paid += share;
-        else t.unpaid += share;
-    }
-    for (const b of bonusRiders) at(b.deliveryPartnerId);
-
-    if (!tally.size) {
-        return { period: { from: start, to: end }, rows: [], totals: emptyRiderTotals() };
-    }
-
-    const partnerIds = [...tally.keys()];
-    const grouped = partnerIds.map((id) => ({ deliveryPartnerId: id }));
-
-    const [partners, cashCollected, cashDeposited, bonuses] = await Promise.all([
-        prisma.foodDeliveryPartner.findMany({
-            where: { id: { in: partnerIds } },
-            select: {
-                id: true, name: true, phone: true,
-                bankAccountNumber: true, bankIfscCode: true, bankName: true,
-                bankAccountHolderName: true, upiId: true,
-            },
-        }),
-        // Cash the rider took at the door, in this period.
-        prisma.foodTransaction.groupBy({
-            by: ['deliveryPartnerId'],
-            where: {
-                ...periodWhere(start, end),
-                isRiderSettled: false,
-                deliveryPartnerId: { in: partnerIds },
-                paymentMethod: { in: ['cash', 'razorpay_qr'] },
-            },
-            _sum: { totalCustomerPaid: true },
-        }),
-        // Cash they have already handed back.
-        prisma.foodDeliveryCashDeposit.groupBy({
-            by: ['deliveryPartnerId'],
-            where: {
-                deliveryPartnerId: { in: partnerIds },
-                status: 'Completed',
-                createdAt: { gte: start, lte: end },
-            },
-            _sum: { amount: true },
-        }),
-        prisma.deliveryBonusTransaction.groupBy({
-            by: ['deliveryPartnerId'],
-            where: { deliveryPartnerId: { in: partnerIds }, createdAt: { gte: start, lte: end } },
-            _sum: { amount: true },
-        }),
-    ]);
-
-    const byId = new Map(partners.map((p) => [p.id, p]));
-    const cashById = new Map(cashCollected.map((c) => [c.deliveryPartnerId, num(c._sum.totalCustomerPaid)]));
-    const depositById = new Map((cashDeposited || []).map((d) => [d.deliveryPartnerId, num(d._sum.amount)]));
-    const bonusById = new Map(bonuses.map((b) => [b.deliveryPartnerId, num(b._sum.amount)]));
-
-    const rows = grouped
-        .map((g) => {
-            const id = g.deliveryPartnerId;
-            const partner = byId.get(id);
-            const t = tally.get(id);
-            // What is still owed comes from the unpaid orders; the week's
-            // earnings and what was already paid are shown beside it.
-            const earnings = money(t.unpaid);
-            const bonus = money(bonusById.get(id) || 0);
-            const collected = money(cashById.get(id) || 0);
-            const deposited = money(depositById.get(id) || 0);
-            const cashInHand = money(Math.max(0, collected - deposited));
-
-            return {
-                entityType: 'rider',
-                entityId: id,
-                name: partner?.name || 'Unknown rider',
-                contact: partner?.phone || '',
-                deliveries: t.deliveries,
-                weekEarnings: money(t.earned),
-                alreadyPaid: money(t.paid),
-                earnings,
-                bonus,
-                cashCollected: collected,
-                cashDeposited: deposited,
-                cashInHand,
-                // Negative means the rider owes the platform, which happens
-                // whenever the cash they are holding exceeds what they earned.
-                payable: money(earnings + bonus - cashInHand),
-                hasBankDetails: Boolean(
-                    (partner?.bankAccountNumber && partner?.bankIfscCode) || partner?.upiId,
-                ),
-                bank: partner
-                    ? {
-                          accountHolderName: partner.bankAccountHolderName || '',
-                          accountNumber: partner.bankAccountNumber || '',
-                          ifscCode: partner.bankIfscCode || '',
-                          bankName: partner.bankName || '',
-                          upiId: partner.upiId || '',
-                      }
-                    : null,
-            };
-        })
-        .filter((row) => row.payable !== 0 || row.cashInHand !== 0 || row.weekEarnings !== 0 || row.bonus !== 0)
-        .sort((a, b) => b.payable - a.payable);
-
-    return {
-        period: { from: start, to: end },
-        rows,
-        totals: {
-            entities: rows.length,
-            deliveries: rows.reduce((sum, r) => sum + r.deliveries, 0),
-            earnings: money(rows.reduce((sum, r) => sum + r.earnings, 0)),
-            weekEarnings: money(rows.reduce((sum, r) => sum + r.weekEarnings, 0)),
-            alreadyPaid: money(rows.reduce((sum, r) => sum + r.alreadyPaid, 0)),
-            bonus: money(rows.reduce((sum, r) => sum + r.bonus, 0)),
-            cashInHand: money(rows.reduce((sum, r) => sum + r.cashInHand, 0)),
-            payable: money(rows.reduce((sum, r) => sum + r.payable, 0)),
-        },
-    };
+    return getRiderSheet(parsePeriod(query));
 }
-
-const emptyRiderTotals = () => ({
-    entities: 0, deliveries: 0, earnings: 0, bonus: 0, cashInHand: 0, payable: 0,
-});
 
 // ─── Paying out ──────────────────────────────────────────────────────────────
 
@@ -319,6 +168,9 @@ export async function payoutEntity(entityType, entityId, body = {}) {
     if (!['restaurant', 'rider'].includes(entityType)) {
         throw new ValidationError('entityType must be "restaurant" or "rider"');
     }
+
+    // Riders settle against their running account: see adminRiderSettlement.
+    if (entityType === 'rider') return settleRider(entityId, body, parsePeriod(body));
 
     const { start, end } = parsePeriod(body);
     const isRestaurant = entityType === 'restaurant';
@@ -501,6 +353,8 @@ export async function getSettlementHistory(query = {}) {
             processedAt: row.processedAt,
             notes: row.notes,
             transactionsSettled: row.metadata?.transactionsSettled ?? null,
+            // Riders: paid_to_rider, or cash_offset (earnings kept from COD cash).
+            kind: row.metadata?.kind || null,
             createdAt: row.createdAt,
         })),
         pagination: { page, limit, total },

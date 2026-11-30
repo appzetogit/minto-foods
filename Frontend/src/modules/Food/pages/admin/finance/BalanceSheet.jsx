@@ -168,6 +168,52 @@ export default function BalanceSheet() {
     }
   }
 
+  // Riders settle against their running account: the server works out what
+  // to record (earnings kept from the COD cash, money paid, cash received) and
+  // this shows that plan before anything is saved.
+  const settleRider = async (row) => {
+    const paying = row.payable > 0
+    const suggested = paying ? row.payable : row.settleAmount ?? Math.abs(row.payable)
+    const overpaidNote = row.overpaid > 0
+      ? ` Of that, ${money(row.overpaid)} is an overpayment, which comes off their next earnings instead.`
+      : ""
+    const entered = window.prompt(
+      paying
+        ? `Amount you paid ${row.name} (bank/UPI). Balance owed to them: ${money(row.payable)}`
+        : `Cash received from ${row.name}. They owe ${money(Math.abs(row.payable))}.${overpaidNote}\nEnter 0 if no cash changed hands and you only want to set their earnings against their cash.`,
+      String(suggested),
+    )
+    if (entered === null) return
+    const amount = Number(entered)
+    if (!Number.isFinite(amount) || amount < 0) {
+      toast.error("Enter an amount of zero or more")
+      return
+    }
+
+    setPayingId(row.entityId)
+    try {
+      const previewRes = await adminAPI.payoutBalance("rider", row.entityId, { ...rangeParams(period), amount, dryRun: true })
+      const preview = previewRes?.data?.data ?? {}
+      const lines = [
+        preview.offset > 0 && `• ${money(preview.offset)} of earnings kept out of the COD cash they hold`,
+        preview.payRider > 0 && `• ${money(preview.payRider)} paid to the rider`,
+        preview.collect > 0 && `• ${money(preview.collect)} cash received from the rider`,
+        `\nBalance after: ${money(preview.after?.net ?? 0)} (owed to rider ${money(preview.after?.owedToRider ?? 0)}, cash held ${money(preview.after?.cashHeld ?? 0)})`,
+      ].filter(Boolean)
+      if (!window.confirm(`Record this for ${row.name}?\n\n${lines.join("\n")}`)) return
+
+      const reference = amount > 0 ? window.prompt("Bank/UPI/receipt reference (optional):", "") || "" : ""
+      const res = await adminAPI.payoutBalance("rider", row.entityId, { ...rangeParams(period), amount, reference })
+      const done = res?.data?.data ?? {}
+      toast.success(`${row.name} settled. Balance now ${money(done.account?.net ?? 0)}`)
+      await load()
+    } catch (error) {
+      // The interceptor shows the server's reason; nothing was recorded.
+    } finally {
+      setPayingId(null)
+    }
+  }
+
   const isRestaurants = tab === "restaurants"
   const totals = data.totals || {}
 
@@ -248,24 +294,33 @@ export default function BalanceSheet() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className={`grid grid-cols-2 gap-4 ${isRestaurants ? "lg:grid-cols-4" : "lg:grid-cols-6"}`}>
           <Stat label={isRestaurants ? "Restaurants owed" : "Riders"} value={totals.entities ?? 0} />
           <Stat label={isRestaurants ? "Orders" : "Deliveries"} value={(isRestaurants ? totals.orders : totals.deliveries) ?? 0} />
-          {!isRestaurants && <Stat label="Riders earned this period" value={money(totals.weekEarnings ?? 0)} />}
+          {!isRestaurants && <Stat label="Riders earned this week" value={money(totals.weekEarnings ?? 0)} />}
           <Stat
-            label={isRestaurants ? "Commission kept" : "Cash held by riders"}
+            label={isRestaurants ? "Commission kept" : "Cash held by riders now"}
             value={money(isRestaurants ? totals.commission : totals.cashInHand)}
           />
-          <Stat label="Total payable" value={money(totals.payable)} emphasis />
+          {isRestaurants ? (
+            <Stat label="Total payable" value={money(totals.payable)} emphasis />
+          ) : (
+            <>
+              <Stat label="To pay riders" value={money(totals.toPay ?? 0)} emphasis />
+              <Stat label="To collect from riders" value={money(totals.toCollect ?? 0)} />
+            </>
+          )}
         </div>
 
         {!isRestaurants && (
           <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
             <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <p className="text-sm text-amber-900">
-              A rider's balance is their earnings and bonuses <strong>minus the cash they are
-              still holding</strong> from COD orders. A negative figure means the rider owes the
-              platform, not the other way round.
+              The week columns show what happened in the selected week. <strong>Balance</strong> is the
+              rider's account right now, the same figures as the rider app: everything earned (deliveries, tips,
+              cancel pay, bonuses) minus everything already paid, <strong>minus the COD cash they are still
+              holding</strong>. Positive = pay the rider. Negative = collect cash from the rider. Settling takes
+              the rider to ₹0 on both the balance sheet and the app.
             </p>
           </div>
         )}
@@ -312,14 +367,15 @@ export default function BalanceSheet() {
                       </>
                     ) : (
                       <>
-                        <Th align="right">Earned this period</Th>
-                        <Th align="right">Already paid</Th>
-                        <Th align="right">Unpaid earnings</Th>
-                        <Th align="right">Bonus</Th>
-                        <Th align="right">Cash In Hand</Th>
+                        <Th align="right">Earned (week)</Th>
+                        <Th align="right">Bonus (week)</Th>
+                        <Th align="right">COD cash (week)</Th>
+                        <Th align="right">Paid (week)</Th>
+                        <Th align="right">Owed to rider now</Th>
+                        <Th align="right">Cash held now</Th>
                       </>
                     )}
-                    <Th align="right">Payable</Th>
+                    <Th align="right">{isRestaurants ? "Payable" : "Balance"}</Th>
                     <Th align="center">Action</Th>
                   </tr>
                 </thead>
@@ -345,21 +401,35 @@ export default function BalanceSheet() {
                         </>
                       ) : (
                         <>
-                          <td className="px-4 py-3 text-right text-sm text-slate-900 font-medium">{money(row.weekEarnings ?? row.earnings)}</td>
-                          <td className="px-4 py-3 text-right text-sm text-emerald-700">{money(row.alreadyPaid ?? 0)}</td>
-                          <td className="px-4 py-3 text-right text-sm text-slate-700">{money(row.earnings)}</td>
+                          <td className="px-4 py-3 text-right text-sm text-slate-900 font-medium">{money(row.weekEarnings)}</td>
                           <td className="px-4 py-3 text-right text-sm text-slate-700">{money(row.bonus)}</td>
+                          <td className="px-4 py-3 text-right text-sm text-slate-700">{money(row.cashCollected)}</td>
+                          <td className="px-4 py-3 text-right text-sm text-emerald-700">{money(row.paidThisWeek)}</td>
+                          <td className="px-4 py-3 text-right text-sm text-slate-700">
+                            {money(row.owedToRider)}
+                            {row.pendingWithdrawals > 0 && (
+                              <span className="block text-[11px] text-amber-700">+{money(row.pendingWithdrawals)} requested</span>
+                            )}
+                            {row.overpaid > 0 && (
+                              <span className="block text-[11px] text-red-600">overpaid {money(row.overpaid)}</span>
+                            )}
+                          </td>
                           <td className="px-4 py-3 text-right text-sm text-slate-700">{money(row.cashInHand)}</td>
                         </>
                       )}
                       <td className={`px-4 py-3 text-right text-sm font-bold ${row.payable < 0 ? "text-red-600" : "text-slate-900"}`}>
                         {money(row.payable)}
+                        {!isRestaurants && row.payable !== 0 && (
+                          <span className="block text-[11px] font-medium text-slate-500">
+                            {row.payable > 0 ? "pay rider" : "collect from rider"}
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-center">
                         <button
                           type="button"
-                          disabled={payingId === row.entityId}
-                          onClick={() => payout(row)}
+                          disabled={payingId === row.entityId || (!isRestaurants && row.payable === 0 && !(row.owedToRider > 0 && row.cashInHand > 0))}
+                          onClick={() => (isRestaurants ? payout(row) : settleRider(row))}
                           className="px-3 py-1.5 text-xs font-medium rounded-lg bg-teal-700 text-white hover:bg-teal-800 disabled:opacity-60 inline-flex items-center gap-1"
                         >
                           {payingId === row.entityId ? (
@@ -367,7 +437,7 @@ export default function BalanceSheet() {
                           ) : (
                             <IndianRupee className="w-3.5 h-3.5" />
                           )}
-                          {row.payable < 0 ? "Settle" : "Mark paid"}
+                          {isRestaurants ? "Mark paid" : row.payable > 0 ? "Pay rider" : row.payable < 0 ? "Collect cash" : "Settled"}
                         </button>
                       </td>
                     </tr>
@@ -415,7 +485,11 @@ export default function BalanceSheet() {
                         </td>
                         <td className="px-4 py-3 text-right text-sm font-semibold text-slate-900">{money(h.amount)}</td>
                         <td className="px-4 py-3 text-right text-sm text-slate-700">{h.transactionsSettled ?? "—"}</td>
-                        <td className="px-4 py-3 text-sm text-slate-600">{h.payoutRef || "—"}</td>
+                        <td className="px-4 py-3 text-sm text-slate-600">
+                          {h.payoutRef || "—"}
+                          {h.kind === "cash_offset" && <span className="block text-[11px] text-slate-500">Earnings kept from COD cash</span>}
+                          {h.kind === "paid_to_rider" && <span className="block text-[11px] text-emerald-700">Paid to rider</span>}
+                        </td>
                         <td className="px-4 py-3 text-sm text-slate-600">
                           {h.processedAt ? new Date(h.processedAt).toLocaleString() : "—"}
                         </td>
