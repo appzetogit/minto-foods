@@ -456,7 +456,7 @@ async function getRidersHoldingAnOffer(exceptOrderId, windowMs, partnerIds = nul
  * offer arrived the same two ways. The worker has no socket, so from a
  * timeout job only the push goes.
  */
-async function withdrawOfferFromRider(orderId, partnerId) {
+export async function withdrawOfferFromRider(orderId, partnerId) {
   const io = getIO();
   if (io) {
     io.to(rooms.delivery(partnerId)).emit('order_claimed', { orderId, orderMongoId: orderId });

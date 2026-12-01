@@ -34,6 +34,13 @@ import {
 import { refreshOrderEta } from './eta.service.js';
 
 /**
+ * How long after their own offer ran out a rider's Accept still counts, if
+ * nobody has accepted the order since. Covers a phone whose countdown lags the
+ * server (clock skew, a push delivered late, a slow network on the tap).
+ */
+export const LATE_ACCEPT_GRACE_MS = 30 * 1000;
+
+/**
  * The restaurant fields the rider app needs.
  *
  * All four image fields are included because the model carries two separate pairs
@@ -348,14 +355,26 @@ export async function acceptOrderDelivery(orderId, deliveryPartnerId) {
 
   const partnerId = String(deliveryPartnerId);
   const now = new Date();
-  const acceptedStatuses = ['created', 'confirmed', 'preparing', 'ready_for_pickup', 'picked_up'];
+  // Every status dispatch offers an order in (tryAutoAssign's DISPATCHABLE
+  // list), plus created. reached_pickup / reached_drop were missing: an order
+  // taken off a rider who had already reached the restaurant was offered to
+  // the next rider, who then could not accept it.
+  // (Only real OrderStatus values: tryAutoAssign's list also has a legacy
+  // 'ready' that the database does not have, and Prisma refuses it.)
+  const acceptedStatuses = [
+    'created', 'confirmed', 'preparing', 'ready_for_pickup',
+    'reached_pickup', 'picked_up', 'reached_drop',
+  ];
   const cancellableStatuses = [
     'cancelled_by_user', 'cancelled_by_restaurant', 'cancelled_by_admin',
   ];
 
   const requested = await prisma.foodOrder.findFirst({
     where: identity,
-    select: { id: true, paymentMethod: true, paymentStatus: true },
+    select: {
+      id: true, paymentMethod: true, paymentStatus: true,
+      dispatchStatus: true, dispatchDeliveryPartnerId: true,
+    },
   });
   if (!requested) throw new NotFoundError('Order not found');
   const id = requested.id;
@@ -391,6 +410,25 @@ export async function acceptOrderDelivery(orderId, deliveryPartnerId) {
   // an admin assigned it to -- never picked up while unassigned.
   const manualOnly = await isManualForOrder(id);
 
+  // A late tap. The rider's own offer ran out a few seconds ago -- the popup
+  // was still counting on a phone whose clock or connection lags -- and nobody
+  // has accepted since. They get the order: refusing them after they tapped
+  // Accept is the "accepted, then it moved away" the riders saw. Only a timed
+  // out offer counts: never one they declined, and never one an admin took
+  // back or took them off.
+  const lateOffer = {
+    some: { partnerId, action: 'timeout', expiresAt: { gte: new Date(now.getTime() - LATE_ACCEPT_GRACE_MS) } },
+    none: { partnerId, action: { in: ['deassigned', 'withdrawn'] } },
+  };
+  // Offered to the next rider meanwhile, who has not answered: taken from
+  // them, and their popup is closed below. Pinned to the rider read above so
+  // the right one is told.
+  const takingFrom = requested.dispatchStatus === 'assigned'
+    && requested.dispatchDeliveryPartnerId
+    && requested.dispatchDeliveryPartnerId !== partnerId
+    ? requested.dispatchDeliveryPartnerId
+    : null;
+
   // Atomic claim. The guard replaces findOneAndUpdate's filter — only one rider
   // can flip the order to accepted.
   const { count } = await prisma.foodOrder.updateMany({
@@ -408,6 +446,12 @@ export async function acceptOrderDelivery(orderId, deliveryPartnerId) {
               dispatchOffers: { some: { partnerId }, none: { partnerId, action: 'deassigned' } },
             }]),
         { dispatchStatus: 'assigned', dispatchDeliveryPartnerId: partnerId },
+        // Late tap, order waiting (in a manual zone it is back in the queue).
+        { dispatchStatus: 'unassigned', dispatchOffers: lateOffer },
+        // Late tap, order already offered on to someone who has not answered.
+        ...(takingFrom
+          ? [{ dispatchStatus: 'assigned', dispatchDeliveryPartnerId: takingFrom, dispatchAcceptedAt: null, dispatchOffers: lateOffer }]
+          : []),
       ],
     },
     data: {
@@ -450,6 +494,20 @@ export async function acceptOrderDelivery(orderId, deliveryPartnerId) {
     throw new ValidationError('Order is no longer available to accept');
   }
 
+  // A late tap that took the order from the next rider's open offer: close
+  // that offer and their popup. Their timeout job then finds it no longer
+  // theirs and does nothing.
+  if (takingFrom) {
+    const tookIt = await prisma.orderDispatchOffer.updateMany({
+      where: { orderId: id, partnerId: takingFrom, action: 'offered' },
+      data: { action: 'withdrawn' },
+    });
+    if (tookIt.count > 0) {
+      dispatchService.withdrawOfferFromRider(id, takingFrom).catch((err) =>
+        logger.warn(`Closing ${takingFrom}'s offer on ${id} failed: ${err?.message || err}`),
+      );
+    }
+  }
   await pushStatusHistory(id, {
     byRole: 'DELIVERY_PARTNER',
     byId: partnerId,

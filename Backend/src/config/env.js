@@ -39,6 +39,8 @@ export const config = {
     jwtAccessSecret: process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET,
     jwtRefreshSecret: process.env.JWT_REFRESH_SECRET,
     jwtAccessExpiresIn: process.env.JWT_ACCESS_EXPIRES || '15m',
+    // Riders only: see accessTokenLifetime in core/auth/token.util.js.
+    jwtRiderAccessExpiresIn: process.env.JWT_RIDER_ACCESS_EXPIRES || '24h',
     jwtRefreshExpiresIn: process.env.JWT_REFRESH_EXPIRES || '7d',
 
     // OTP

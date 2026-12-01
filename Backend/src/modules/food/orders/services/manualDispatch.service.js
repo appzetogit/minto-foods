@@ -457,14 +457,26 @@ export async function listEligibleRiders(orderId, { includeOffline = false, sear
 
 // ---- assigning -------------------------------------------------------------------
 
-async function notifyRiderOfAssignment(row, partnerId, windowMs) {
+/**
+ * The assignment goes out exactly like an automatic offer: with its offer id
+ * and its deadline. Without the offer id the rider app treated an order it had
+ * already dealt with (declined, timed out, deassigned) as the same old offer
+ * and never showed the new assignment -- so "deassign, then give it to the
+ * same rider again" and a second order assigned to a busy rider looked sent
+ * but could not be accepted.
+ */
+async function notifyRiderOfAssignment(row, partnerId, windowMs, offer) {
   const order = toOrder(row);
   const basePayload = buildDeliverySocketPayload(order, row.restaurant);
   const payload = await enrichPayloadWithTripRoadDistance(order, basePayload);
-  const acceptanceDeadlineAt = new Date(Date.now() + windowMs);
+  const acceptanceDeadlineAt = offer?.expiresAt || new Date(Date.now() + windowMs);
+  const offerFields = offer
+    ? { offerId: offer.id, offerExpiresAt: acceptanceDeadlineAt }
+    : {};
   try {
     getIO()?.to(rooms.delivery(partnerId)).emit('new_order', {
       ...payload,
+      ...offerFields,
       acceptanceDeadlineAt,
       acceptTimeoutSeconds: Math.round(windowMs / 1000),
       assignedByAdmin: true,
@@ -478,7 +490,11 @@ async function notifyRiderOfAssignment(row, partnerId, windowMs) {
       body: `Order #${row.order_id || row.id} has been assigned to you. Tap to accept.`,
       androidTag: `order_${row.id}`,
       androidChannelId: 'incoming_orders_channel_v3',
-      data: buildIncomingOrderPushData(order, payload, acceptanceDeadlineAt, windowMs),
+      data: {
+        ...buildIncomingOrderPushData(order, payload, acceptanceDeadlineAt, windowMs),
+        ...(offer ? { offerId: offer.id, offerExpiresAt: acceptanceDeadlineAt.toISOString() } : {}),
+        assignedByAdmin: 'true',
+      },
     });
   } catch (err) {
     logger.warn(`Assign push failed for ${row.id}: ${err?.message || err}`);
@@ -566,7 +582,22 @@ export async function assignRiderManually(orderId, partnerId, adminId, { force =
     });
     tellRiderWithdrawn(previous, row);
   }
-  await prisma.orderDispatchOffer.create({ data: { orderId: row.id, partnerId: partner.id, action: 'offered' } });
+  // A real offer: its own id, expiry and round, as automatic offers have. The
+  // rider app uses the id and expiry to tell a new assignment from an old one,
+  // and the timeout job below only closes this offer, not a later one to the
+  // same rider.
+  const offeredAt = new Date();
+  const lastRound = await prisma.orderDispatchOffer.aggregate({ where: { orderId: row.id }, _max: { round: true } });
+  const offer = await prisma.orderDispatchOffer.create({
+    data: {
+      orderId: row.id,
+      partnerId: partner.id,
+      action: 'offered',
+      at: offeredAt,
+      expiresAt: new Date(offeredAt.getTime() + windowMs),
+      round: Math.max(1, Number(lastRound._max.round) || 1),
+    },
+  });
   await pushStatusHistory(row.id, {
     byRole: 'ADMIN',
     byId: adminId,
@@ -576,9 +607,9 @@ export async function assignRiderManually(orderId, partnerId, adminId, { force =
   });
 
   const fresh = await loadOrderForAssign(row.id);
-  await notifyRiderOfAssignment(fresh, partner.id, windowMs);
+  await notifyRiderOfAssignment(fresh, partner.id, windowMs, offer);
   await addOrderJob(
-    { action: 'DISPATCH_TIMEOUT_CHECK', orderMongoId: row.id, orderId: row.id, partnerId: partner.id, manual: true },
+    { action: 'DISPATCH_TIMEOUT_CHECK', orderMongoId: row.id, orderId: row.id, partnerId: partner.id, offerId: offer.id, manual: true },
     { delay: windowMs },
   );
   emitToAdmins('order_assignment_update', row.zoneId, { orderId: row.id, assignedTo: partner });
