@@ -750,6 +750,14 @@ export default function OrdersPage({ statusKey = "all" }) {
         customerName,
         customerPhone,
         restaurant,
+        // For tap-to-call; the list API selects the restaurant's ownerPhone.
+        restaurantPhone:
+          (restaurantSource && typeof restaurantSource === "object"
+            ? restaurantSource.ownerPhone || restaurantSource.phone || restaurantSource.primaryContactNumber
+            : "") ||
+          order.restaurantId?.ownerPhone ||
+          order.restaurantPhone ||
+          "",
         items,
         subtotal,
         totalItemAmount: subtotal,
@@ -767,6 +775,8 @@ export default function OrdersPage({ statusKey = "all" }) {
         // orderStatus stays the broad group the buttons and tabs go by; the stage
         // is what the list shows.
         orderStatus: displayStatus,
+        // The API's own status, for the status colours (orderStatusColors.js).
+        backendStatus,
         ...(() => {
           const stage = orderStage(order, backendStatus, deliveryPartnerName)
           return { stageLabel: stage.label || displayStatus, stageNote: stage.note, stageLate: stage.late }

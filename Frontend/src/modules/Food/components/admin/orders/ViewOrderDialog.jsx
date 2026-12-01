@@ -16,6 +16,8 @@ import { restaurantLabel } from "@food/utils/entityLabels"
 import { RiderPicker } from "@food/pages/admin/dispatch/AssignRider"
 import { KitchenTiming, HandoverBadge } from "./PrepTimer"
 import { prepTiming } from "./orderStage"
+import { orderStatusKey, orderStatusStep, statusPillStyle } from "./orderStatusColors"
+import PhoneLink from "./PhoneLink"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -333,8 +335,11 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order, onChanged
               {order.orderStatus && (
                 <div className="space-y-1">
                   <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Order Status</p>
-                  <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium ${getStatusColor(order.orderStatus)}`}>
-                    {order.stageLabel || order.orderStatus}
+                  <span
+                    className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium ${statusPillStyle(orderStatusKey(order)) ? "" : getStatusColor(order.orderStatus)}`}
+                    style={statusPillStyle(orderStatusKey(order))}
+                  >
+                    {orderStatusStep(orderStatusKey(order))?.label || order.stageLabel || order.orderStatus}
                   </span>
                   {order.cancellationReason && (
                     <p className="text-xs text-red-600 mt-1">
@@ -409,7 +414,9 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order, onChanged
                     <Phone className="w-4 h-4" />
                     Receiver Phone
                   </p>
-                  <p className="text-sm font-medium text-slate-900">{order.recipient?.phone || order.recipientPhone || "N/A"}</p>
+                  <p className="text-sm font-medium text-slate-900">
+                    <PhoneLink phone={order.recipient?.phone || order.recipientPhone}>{order.recipient?.phone || order.recipientPhone || "N/A"}</PhoneLink>
+                  </p>
                 </div>
               </div>
             ) : null}
@@ -426,7 +433,7 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order, onChanged
                     <Phone className="w-4 h-4" />
                     Phone
                   </p>
-                  <p className="text-sm font-medium text-slate-900">{order.customerPhone}</p>
+                  <p className="text-sm font-medium text-slate-900"><PhoneLink phone={order.customerPhone} /></p>
                 </div>
               )}
               {order.customerEmail && (
@@ -484,7 +491,9 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order, onChanged
               <h3 className="text-sm font-semibold text-slate-700 mb-4">Restaurant Information</h3>
               <div className="space-y-1">
                 <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Restaurant Name</p>
-                <p className="text-sm font-medium text-slate-900">{restaurantLabel(order.restaurant)}</p>
+                <p className="text-sm font-medium text-slate-900">
+                  <PhoneLink phone={order.restaurantPhone || order.restaurant?.ownerPhone}>{restaurantLabel(order.restaurant)}</PhoneLink>
+                </p>
               </div>
             </div>
           )}
@@ -643,7 +652,7 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order, onChanged
                 {order.deliveryPartnerPhone && (
                   <div className="space-y-1">
                     <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Phone</p>
-                    <p className="text-sm font-medium text-slate-900">{order.deliveryPartnerPhone}</p>
+                    <p className="text-sm font-medium text-slate-900"><PhoneLink phone={order.deliveryPartnerPhone} /></p>
                   </div>
                 )}
               </div>

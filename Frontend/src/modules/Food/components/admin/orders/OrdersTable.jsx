@@ -1,8 +1,67 @@
 import { useState, useEffect, useMemo } from "react"
-import { Eye, Printer, ArrowUpDown, ArrowUp, ArrowDown, Loader2, Check, X, Trash2, RefreshCw, Volume2, PackageCheck, UserPlus } from "lucide-react"
+import { Info, Eye, Printer, ArrowUpDown, ArrowUp, ArrowDown, Loader2, Check, X, Trash2, RefreshCw, Volume2, PackageCheck, UserPlus } from "lucide-react"
 import { refundPicture } from "./RefundModal"
-import { stageColor } from "./orderStage"
+import {
+  ORDER_STATUS_STEPS,
+  STATUS_LIMIT_TEXT,
+  orderStatusKey,
+  isOrderOverdue,
+  orderStatusStep,
+  statusPillStyle,
+  statusRowStyle,
+} from "./orderStatusColors"
+import PhoneLink from "./PhoneLink"
 import { PrepCountdown, HandoverBadge } from "./PrepTimer"
+import { Popover, PopoverContent, PopoverTrigger } from "@food/components/ui/popover"
+
+/**
+ * Blinks overdue rows; a still highlight for anyone who asked for less motion.
+ * Animations beat the row's inline tint, so the pulse shows over it.
+ */
+const OVERDUE_ROW_CSS = `
+@keyframes order-row-overdue-blink {
+  0%, 100% { background-color: rgba(254, 226, 226, 0.35); }
+  50% { background-color: rgba(248, 113, 113, 0.55); }
+}
+.order-row-overdue { animation: order-row-overdue-blink 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .order-row-overdue { animation: none; background-color: rgba(254, 202, 202, 0.7) !important; }
+}
+`
+
+/** Colour key for the status pill, with each status's time limit. */
+export function OrderStatusLegend() {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          onClick={(e) => e.stopPropagation()}
+          className="inline-flex h-4 w-4 items-center justify-center rounded-full text-slate-500 hover:text-slate-800"
+          aria-label="Order status colours and time limits"
+          title="Status colours and time limits"
+        >
+          <Info className="h-3.5 w-3.5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-80 bg-white p-3 normal-case tracking-normal">
+        <p className="mb-2 text-xs font-semibold text-slate-800">Order status colours</p>
+        <ul className="space-y-1">
+          {ORDER_STATUS_STEPS.map((s) => (
+            <li key={s.key} className="flex items-center gap-2 text-xs">
+              <span className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: s.color }} />
+              <span className="w-32 shrink-0 font-medium text-slate-800">{s.label}</span>
+              <span className="text-slate-500">{STATUS_LIMIT_TEXT[s.key]}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-2 border-t border-slate-100 pt-2 text-xs text-slate-600">
+          A blinking row has been in its status longer than its time limit (or is flagged late / stuck) — follow it up.
+        </p>
+      </PopoverContent>
+    </Popover>
+  )
+}
 
 const getStatusColor = (orderStatus) => {
   const colors = {
@@ -88,6 +147,13 @@ export default function OrdersTable({
     )
   }
   const [internalCurrentPage, setInternalCurrentPage] = useState(1)
+  // One clock for the whole table: rows re-check their time limits every 30s
+  // without a refetch.
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30000)
+    return () => clearInterval(id)
+  }, [])
   const currentPage = serverPagination ? externalCurrentPage || 1 : internalCurrentPage
   const itemsPerPage = serverPagination ? pageSize : 10
   const resolvedTotalCount = serverPagination ? totalCount : orders.length
@@ -207,6 +273,7 @@ export default function OrdersTable({
           <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
         </div>
       )}
+      <style>{OVERDUE_ROW_CSS}</style>
       <div className="overflow-x-auto">
         <table className="w-full min-w-full">
           <thead className="bg-slate-50 border-b border-slate-200">
@@ -290,6 +357,7 @@ export default function OrdersTable({
                 <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">
                   <div className="flex items-center gap-2">
                     <span>Order Status</span>
+                    <OrderStatusLegend />
                     <SortArrow column="status" />
                   </div>
                 </th>
@@ -314,10 +382,15 @@ export default function OrdersTable({
             </tr>
           </thead>
           <tbody className="bg-white divide-y divide-slate-100">
-            {paginatedOrders.map((order, index) => (
+            {paginatedOrders.map((order, index) => {
+              const statusKey = orderStatusKey(order)
+              const overdue = isOrderOverdue(order, now, statusKey)
+              return (
               <tr
                 key={order.orderId}
-                className="hover:bg-slate-50 transition-colors"
+                className={`transition-colors hover:brightness-95 ${overdue ? "order-row-overdue" : ""}`}
+                style={statusRowStyle(statusKey)}
+                data-status={statusKey}
               >
                 {visibleColumns.si && (
                   <td className="px-6 py-4 whitespace-nowrap">
@@ -345,13 +418,15 @@ export default function OrdersTable({
                   <td className="px-6 py-4">
                     <div className="flex flex-col">
                       <span className="text-sm font-medium text-slate-700">{order.customerName}</span>
-                      <span className="text-xs text-slate-500 mt-0.5">{order.customerPhone}</span>
+                      <PhoneLink phone={order.customerPhone} className="text-xs text-slate-500 mt-0.5" />
                     </div>
                   </td>
                 )}
                 {visibleColumns.restaurant && (
                   <td className="px-6 py-4 whitespace-nowrap">
-                    <span className="text-sm font-medium text-slate-700">{formatRestaurantName(order.restaurant)}</span>
+                    <PhoneLink phone={order.restaurantPhone || order.restaurant?.ownerPhone} className="text-sm font-medium text-slate-700">
+                      {formatRestaurantName(order.restaurant)}
+                    </PhoneLink>
                   </td>
                 )}
                 {visibleColumns.foodItems && (
@@ -467,8 +542,11 @@ export default function OrdersTable({
                   <td className="px-6 py-4 whitespace-nowrap">
                     <div className="flex flex-col gap-1">
                       <div className="flex items-center gap-2">
-                        <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium ${stageColor(order.stageLabel) || getStatusColor(order.orderStatus)}`}>
-                          {order.stageLabel || order.orderStatus}
+                        <span
+                          className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium ${statusPillStyle(statusKey) ? "" : getStatusColor(order.orderStatus)}`}
+                          style={statusPillStyle(statusKey)}
+                        >
+                          {orderStatusStep(statusKey)?.label || order.stageLabel || order.orderStatus}
                         </span>
                         <span className="text-xs text-slate-500">{order.deliveryType}</span>
                       </div>
@@ -499,9 +577,11 @@ export default function OrdersTable({
                         <span className="text-sm font-semibold text-slate-800">
                           {order.deliveryPartnerName}
                         </span>
-                        <span className="mt-0.5 text-xs text-slate-500">
-                          {order.deliveryPartnerPhone || "Phone not available"}
-                        </span>
+                        {order.deliveryPartnerPhone ? (
+                          <PhoneLink phone={order.deliveryPartnerPhone} className="mt-0.5 text-xs text-slate-500" />
+                        ) : (
+                          <span className="mt-0.5 text-xs text-slate-500">Phone not available</span>
+                        )}
                       </div>
                     ) : (
                       <span className="text-sm font-medium text-slate-400">
@@ -743,7 +823,8 @@ export default function OrdersTable({
                   </td>
                 )}
               </tr>
-            ))}
+              )
+            })}
           </tbody>
         </table>
       </div>
