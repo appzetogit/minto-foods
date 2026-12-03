@@ -33,10 +33,26 @@ export const normalizeCategoryApprovalStatus = (value, fallback = 'pending') => 
     return CATEGORY_APPROVAL_STATUSES.includes(normalized) ? normalized : fallback;
 };
 
+/**
+ * A category's diet scope as the apps use it: 'Veg', 'Non-Veg' or 'Both'.
+ *
+ * The database enum calls Non-Veg `NonVeg` (stored as "Non-Veg" through
+ * @map), and Prisma reads and writes that name. Reading it used to fall
+ * through to the fallback, and writing 'Non-Veg' was refused outright -- so
+ * no Non-Veg category could ever be created. This takes either spelling; write
+ * through toDbFoodTypeScope.
+ */
 export const normalizeCategoryFoodTypeScope = (value, fallback = 'Both') => {
     const normalized = String(value || '').trim();
-    return CATEGORY_FOOD_TYPE_SCOPES.includes(normalized) ? normalized : fallback;
+    if (CATEGORY_FOOD_TYPE_SCOPES.includes(normalized)) return normalized;
+    if (/^non[\s_-]?veg$/i.test(normalized)) return 'Non-Veg';
+    if (/^veg$/i.test(normalized)) return 'Veg';
+    if (/^both$/i.test(normalized)) return 'Both';
+    return fallback;
 };
+
+/** The value Prisma accepts for FoodCategory.foodTypeScope. */
+export const toDbFoodTypeScope = (scope) => (scope === 'Non-Veg' ? 'NonVeg' : scope);
 
 export const normalizeFoodTypeForCategory = (value) => (isVegFoodType(value) ? 'Veg' : 'Non-Veg');
 

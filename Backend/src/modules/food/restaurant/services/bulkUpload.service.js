@@ -2,7 +2,7 @@ import ExcelJS from 'exceljs';
 import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
-import { categoryAllowsFoodType, normalizeFoodTypeForCategory } from '../../shared/categoryWorkflow.js';
+import { categoryAllowsFoodType, normalizeFoodTypeForCategory, normalizeCategoryFoodTypeScope } from '../../shared/categoryWorkflow.js';
 import { toFoodTypeColumn } from '../../shared/foodType.util.js';
 import { dropMenuCache } from '../../shared/menuCache.util.js';
 import { syncFoodVariants } from '../../admin/services/foodVariant.service.js';
@@ -361,7 +361,7 @@ export async function processBulkMenuUpload(restaurantId, fileBuffer, options = 
                 fail(rowNumber, data.name, 'This is a pure veg restaurant, so every dish must be Veg');
                 return;
             }
-            const scope = String(category.foodTypeScope || 'Both').trim();
+            const scope = normalizeCategoryFoodTypeScope(category.foodTypeScope, 'Both');
             if (!categoryAllowsFoodType(scope, foodType)) {
                 fail(
                     rowNumber,

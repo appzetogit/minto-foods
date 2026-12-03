@@ -18,6 +18,7 @@ import {
 import {
     APPROVED_CATEGORY_FILTER,
     categoryAllowsFoodType,
+    normalizeCategoryFoodTypeScope,
     GLOBAL_CATEGORY_FILTER,
 } from '../../shared/categoryWorkflow.js';
 
@@ -213,7 +214,7 @@ const resolveCategoryForRestaurant = async (context, body = {}) => {
     }
     if (!categoryAllowsFoodType(category.foodTypeScope, foodType)) {
         throw new ValidationError(
-            `This ${category.foodTypeScope} category cannot accept ${foodType} food`
+            `This ${normalizeCategoryFoodTypeScope(category.foodTypeScope)} category cannot accept ${foodType} food`
         );
     }
 

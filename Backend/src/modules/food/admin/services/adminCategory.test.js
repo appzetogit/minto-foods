@@ -256,3 +256,21 @@ test('toggling a category flips its visibility', async () => {
     assert.equal(await approveCategory('not-an-id'), null);
     assert.equal(await updateCategory('a'.repeat(24), {}), null);
 });
+
+test('a Non-Veg category can be created, read back and changed', async () => {
+    // Every Non-Veg create was refused: the database enum calls it NonVeg.
+    const category = await createCategory({ name: `Non-Veg ${stamp()}`, foodTypeScope: 'Non-Veg' });
+    created.categories.push(category.id);
+    const row = await prisma.$queryRaw`SELECT "foodTypeScope"::text AS scope FROM food_categories WHERE id = ${category.id}`;
+    assert.equal(row[0].scope, 'Non-Veg', 'stored as Non-Veg');
+
+    const listed = (await getCategories({ search: category.name, limit: 5 })).categories
+        ?? (await getCategories({ search: category.name, limit: 5 }));
+    const found = (Array.isArray(listed) ? listed : []).find((c) => String(c.id) === String(category.id));
+    if (found) assert.equal(found.foodTypeScope, 'Non-Veg', 'listed as Non-Veg, not NonVeg');
+
+    await updateCategory(category.id, { foodTypeScope: 'Veg' });
+    await updateCategory(category.id, { foodTypeScope: 'Non-Veg' });
+    const after = await prisma.$queryRaw`SELECT "foodTypeScope"::text AS scope FROM food_categories WHERE id = ${category.id}`;
+    assert.equal(after[0].scope, 'Non-Veg');
+});

@@ -7,6 +7,7 @@ import {
     GLOBAL_CATEGORY_FILTER,
     getCategoryStats,
     normalizeCategoryFoodTypeScope,
+    toDbFoodTypeScope,
     serializeCategoryForResponse,
     zoneVisibilityFilter,
 } from '../../shared/categoryWorkflow.js';
@@ -189,7 +190,7 @@ export async function createRestaurantCategory(restaurantId, body = {}) {
             name,
             image: typeof body.image === 'string' ? body.image.trim() : '',
             type: typeof body.type === 'string' ? body.type.trim() : '',
-            foodTypeScope,
+            foodTypeScope: toDbFoodTypeScope(foodTypeScope),
             isActive: body.isActive !== false,
             sortOrder: Number.isFinite(Number(body.sortOrder)) ? Number(body.sortOrder) : 0,
             restaurantId: context.restaurantId,
@@ -255,7 +256,7 @@ export async function updateRestaurantCategory(restaurantId, id, body = {}) {
                 `This category already has ${incompatibleFoods} food item(s) outside the selected diet type`
             );
         }
-        data.foodTypeScope = nextFoodTypeScope;
+        data.foodTypeScope = toDbFoodTypeScope(nextFoodTypeScope);
     }
 
     data.createdByRestaurantId = existing.createdByRestaurantId || context.restaurantId;

@@ -13,7 +13,7 @@ import {
     serializeFoodVariants,
     syncFoodVariants,
 } from './foodVariant.service.js';
-import { categoryAllowsFoodType } from '../../shared/categoryWorkflow.js';
+import { categoryAllowsFoodType, normalizeCategoryFoodTypeScope } from '../../shared/categoryWorkflow.js';
 
 /**
  * Admin-side dish management, extracted from admin.service.js.
@@ -137,7 +137,7 @@ const resolveAdminFoodCategory = async ({ categoryId, categoryName, foodType, pu
         }
         if (!categoryAllowsFoodType(category.foodTypeScope, foodType)) {
             throw new ValidationError(
-                `This ${category.foodTypeScope} category cannot accept ${foodType} food`
+                `This ${normalizeCategoryFoodTypeScope(category.foodTypeScope)} category cannot accept ${foodType} food`
             );
         }
     }
