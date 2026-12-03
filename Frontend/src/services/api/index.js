@@ -37,8 +37,32 @@ const createStubAPI = () =>
 export default apiClient;
 export { API_ENDPOINTS };
 
-/** Resolve FCM token for logout without importing firebaseMessaging at top-level (avoids circular deps). */
+/**
+ * The device's FCM token for logout, but never worth waiting for: the live
+ * lookup waits on the service worker becoming ready and on Firebase's
+ * getToken, neither of which has a time limit, and on some browsers they never
+ * settle -- logout then hung for as long as they did. After 1.5 s the cached
+ * token (or none) is used; the server only needs it to stop pushing to this
+ * device, and a stale token is cleaned up by FCM anyway.
+ */
+const LOGOUT_FCM_WAIT_MS = 1500;
 async function resolveLogoutFcmToken(moduleName) {
+  const cachedOnly = () => {
+    try {
+      const cached = localStorage.getItem(`fcm_web_registered_token_${moduleName}`)
+      return { token: cached && cached.length > 20 ? cached : null, platform: "web" }
+    } catch {
+      return { token: null, platform: "web" }
+    }
+  }
+  return Promise.race([
+    resolveLogoutFcmTokenLive(moduleName).catch(cachedOnly),
+    new Promise((resolve) => setTimeout(() => resolve(cachedOnly()), LOGOUT_FCM_WAIT_MS)),
+  ])
+}
+
+/** Resolve FCM token for logout without importing firebaseMessaging at top-level (avoids circular deps). */
+async function resolveLogoutFcmTokenLive(moduleName) {
   // Prefer full resolver (Flutter + cache + live web getToken) when available.
   try {
     const { resolveDeviceFcmToken } = await import(

@@ -217,13 +217,13 @@ export default function AdminNavbar({ onMenuClick }) {
   // Handle logout
   const handleLogout = async () => {
     try {
-      // Call backend logout API to clear refresh token cookie
-      try {
-        await adminAPI.logout();
-      } catch (apiError) {
-        // Continue with logout even if API call fails (network issues, etc.)
-        debugWarn("Logout API call failed, continuing with local cleanup:", apiError);
-      }
+      // Tell the server in the background, not before leaving: logout used to
+      // wait for this call (and the device-token lookup before it), so the
+      // button seemed to do nothing for a long time. The refresh token is read
+      // synchronously as the call starts, before the local cleanup below.
+      adminAPI.logout(localStorage.getItem("admin_refreshToken")).catch((apiError) => {
+        debugWarn("Logout API call failed after local logout:", apiError);
+      });
 
       // Clear admin authentication and preference data from localStorage
       clearModuleAuth('admin');
