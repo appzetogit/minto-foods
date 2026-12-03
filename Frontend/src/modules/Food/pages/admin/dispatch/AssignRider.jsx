@@ -6,6 +6,7 @@ import { Loader2, RefreshCw, X, MapPin, Bike, AlertTriangle, Search } from "luci
 import { adminAPI } from "@food/api"
 import { API_BASE_URL } from "@food/api/config"
 import { keepSocketAuthorised, socketOrigin } from "@/services/api/axios"
+import MultiOrderBadge from "@food/components/admin/orders/MultiOrderBadge"
 
 /**
  * Assign Rider: the manual-dispatch queue.
@@ -402,10 +403,11 @@ export function RiderPicker({ order, onClose, onAssigned }) {
                     <span className={`w-2 h-2 rounded-full ${r.online ? "bg-emerald-500" : "bg-slate-300"}`} />
                     {!r.insideZone ? <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">outside zone</span> : null}
                     {r.declinedThisOrder ? <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">declined this</span> : null}
-                    {r.batchReason ? (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">
-                        {r.batchReason === "same_restaurant" ? "same restaurant" : "same route"}
-                      </span>
+                    {r.onMultiOrder || Number(r.activeOrders) >= 2 ? (
+                      <MultiOrderBadge
+                        count={Math.max(2, Number(r.activeOrderCount ?? r.activeOrders) || 0)}
+                        orderIds={r.activeOrderIds}
+                      />
                     ) : null}
                     {r.activeOrders > 0 ? (
                       <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">
@@ -413,6 +415,14 @@ export function RiderPicker({ order, onClose, onAssigned }) {
                       </span>
                     ) : null}
                   </div>
+                  {/* Why this rider fits (or doesn't) alongside what they carry. */}
+                  {r.batchNote ? (
+                    <div className="text-xs text-emerald-700 mt-0.5">{r.batchNote}</div>
+                  ) : r.batchReason ? (
+                    <div className="text-xs text-emerald-700 mt-0.5">
+                      {r.batchReason === "same_restaurant" ? "Same restaurant as an order they carry" : "Same route as an order they carry"}
+                    </div>
+                  ) : null}
                   <div className="text-xs text-slate-500 flex flex-wrap gap-x-3">
                     <span>{r.phone}</span>
                     {r.distanceKm != null ? <span>{r.distanceKm} km to restaurant</span> : null}

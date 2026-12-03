@@ -300,6 +300,41 @@ export async function getRiderActiveOrderCounts(partnerIds = null) {
 }
 
 /**
+ * For admin screens: the accepted, unfinished orders each rider carries.
+ * One query for the whole page. Returns Map riderId -> { count, ids } where
+ * ids are the display order numbers (oldest first). A rider with count >= 2
+ * is on multi-order.
+ */
+export async function getRiderActiveOrderSummary(partnerIds) {
+  const ids = [...new Set((partnerIds || []).filter(Boolean).map(String))];
+  if (!ids.length) return new Map();
+  const rows = await prisma.foodOrder.findMany({
+    where: {
+      dispatchStatus: 'accepted',
+      dispatchDeliveryPartnerId: { in: ids },
+      orderStatus: { notIn: TERMINAL_ORDER_STATUSES },
+    },
+    select: { id: true, order_id: true, orderId: true, dispatchDeliveryPartnerId: true },
+    orderBy: { createdAt: 'asc' },
+  });
+  const map = new Map();
+  for (const row of rows) {
+    const key = row.dispatchDeliveryPartnerId;
+    const entry = map.get(key) || { count: 0, ids: [] };
+    entry.count += 1;
+    entry.ids.push(row.order_id || row.orderId || row.id);
+    map.set(key, entry);
+  }
+  return map;
+}
+
+/** Rider fields for an admin screen, from getRiderActiveOrderSummary. */
+export function riderMultiOrderFields(summary, riderId) {
+  const entry = (riderId && summary.get(String(riderId))) || { count: 0, ids: [] };
+  return { activeOrderCount: entry.count, activeOrderIds: entry.ids, onMultiOrder: entry.count >= 2 };
+}
+
+/**
  * Riders who cannot take another order: they already carry `maxActive`
  * accepted, unfinished ones (1 unless an admin allows peak-time batching).
  */

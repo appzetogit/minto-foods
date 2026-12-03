@@ -18,6 +18,7 @@ import { KitchenTiming, HandoverBadge } from "./PrepTimer"
 import { prepTiming } from "./orderStage"
 import { orderStatusKey, orderStatusStep, statusPillStyle } from "./orderStatusColors"
 import PhoneLink from "./PhoneLink"
+import MultiOrderBadge from "./MultiOrderBadge"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -647,6 +648,11 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order, onChanged
                   <div className="space-y-1">
                     <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Name</p>
                     <p className="text-sm font-medium text-slate-900">{order.deliveryPartnerName}</p>
+                    <MultiOrderBadge
+                      showIds
+                      count={detail?.riderActiveOrderCount ?? order.riderActiveOrderCount}
+                      orderIds={detail?.riderActiveOrderIds ?? order.riderActiveOrderIds}
+                    />
                   </div>
                 )}
                 {order.deliveryPartnerPhone && (

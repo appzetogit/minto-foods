@@ -9,6 +9,7 @@ import { toast } from "sonner"
 
 import { usePaginationParams } from "@food/hooks/usePaginationParams"
 import OrdersTopbar from "@food/components/admin/orders/OrdersTopbar"
+import MultiOrderSwitch from "@food/components/admin/orders/MultiOrderSwitch"
 import OrdersTable from "@food/components/admin/orders/OrdersTable"
 import FilterPanel from "@food/components/admin/orders/FilterPanel"
 import ViewOrderDialog from "@food/components/admin/orders/ViewOrderDialog"
@@ -1428,6 +1429,7 @@ Reason (required, shown to the restaurant and the customer):`,
         activeFiltersCount={activeFiltersCount}
         onExport={handleExport}
         onSettingsClick={() => setIsSettingsOpen(true)}
+        extra={<MultiOrderSwitch />}
       />
       <FilterPanel
         isOpen={isFilterOpen}

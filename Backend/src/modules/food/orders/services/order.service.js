@@ -60,7 +60,22 @@ import {
   canExposeOrderToRestaurant,
   isStatusAdvance,
   STATUS_PRIORITY,
+  TERMINAL_ORDER_STATUSES,
+  getRiderActiveOrderSummary,
 } from './order.helpers.js';
+
+/**
+ * Admin views: the order's rider is on multi-order when they carry 2+ accepted,
+ * unfinished orders. Finished orders report 0 so old rows don't show a badge.
+ */
+function withRiderActiveOrders(out, row, riderSummary) {
+  const riderId = row?.dispatchDeliveryPartnerId;
+  const entry =
+    riderId && !TERMINAL_ORDER_STATUSES.includes(row.orderStatus) ? riderSummary.get(String(riderId)) : null;
+  out.riderActiveOrderCount = entry?.count || 0;
+  out.riderActiveOrderIds = entry?.ids || [];
+  return out;
+}
 
 const ORDER_ACCEPTANCE_WINDOW_SECONDS = 240;
 /** How long after placing an order the customer may still cancel it. */
@@ -1470,7 +1485,10 @@ export async function getOrderById(
       restaurant: row.restaurant?.restaurantName || '',
       rider: row.deliveryPartner?.name || '',
     });
-    return out;
+    const riderSummary = TERMINAL_ORDER_STATUSES.includes(row.orderStatus)
+      ? new Map()
+      : await getRiderActiveOrderSummary([row.dispatchDeliveryPartnerId]);
+    return withRiderActiveOrders(out, row, riderSummary);
   }
 
   const orderUserId = row.userId;
@@ -2848,8 +2866,14 @@ export async function listOrdersAdmin(query) {
     prisma.foodOrder.count({ where }),
   ]);
 
+  // Multi-order: how many orders each listed rider is carrying, one query.
+  const riderSummary = await getRiderActiveOrderSummary(
+    rows.filter((r) => !TERMINAL_ORDER_STATUSES.includes(r.orderStatus)).map((r) => r.dispatchDeliveryPartnerId),
+  );
   const paginated = buildPaginatedResult({
-    docs: toOrders(rows).map((order) => normalizeOrderForClient(order)),
+    docs: toOrders(rows).map((order, i) =>
+      withRiderActiveOrders(normalizeOrderForClient(order), rows[i], riderSummary),
+    ),
     total,
     page,
     limit,

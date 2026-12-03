@@ -3,6 +3,7 @@ import { BRAND_IMAGE_URL } from '../../../../config/brand.js';
 import { isId } from '../../../../utils/helpers.js';
 import { NotFoundError, ValidationError } from '../../../../core/auth/errors.js';
 import { logger } from '../../../../utils/logger.js';
+import { getRiderActiveOrderSummary, riderMultiOrderFields } from '../../orders/services/order.helpers.js';
 
 /**
  * The admin delivery-partner list and its money summary, extracted from
@@ -276,12 +277,17 @@ export async function getDeliveryPartners(query = {}) {
         prisma.foodDeliveryPartner.count({ where }),
     ]);
 
-    const statsMap = await getBulkDeliveryPartnerStats(list.map((p) => p.id));
+    const [statsMap, activeSummary] = await Promise.all([
+        getBulkDeliveryPartnerStats(list.map((p) => p.id)),
+        // Multi-order badge on the rider list / map: one query for the page.
+        getRiderActiveOrderSummary(list.map((p) => p.id)),
+    ]);
 
     return {
-        deliveryPartners: list.map((doc, index) =>
-            serializePartner(doc, statsMap.get(doc.id) || {}, skip + index + 1)
-        ),
+        deliveryPartners: list.map((doc, index) => ({
+            ...serializePartner(doc, statsMap.get(doc.id) || {}, skip + index + 1),
+            ...riderMultiOrderFields(activeSummary, doc.id),
+        })),
         pagination: { page, limit, total, pages: Math.ceil(total / limit) || 1 },
     };
 }
@@ -323,6 +329,8 @@ export async function getRiderActiveOrders() {
         },
         orderBy: { createdAt: 'asc' },
     });
+    // Accepted, unfinished orders per rider (same rule as dispatch's multi-order).
+    const activeSummary = await getRiderActiveOrderSummary(orders.map((o) => o.dispatchDeliveryPartnerId));
 
     return orders.map((order) => {
         const toDrop = TO_DROP_STATUSES.includes(order.orderStatus);
@@ -349,6 +357,8 @@ export async function getRiderActiveOrders() {
             pickup,
             drop,
             destination: toDrop ? drop : pickup,
+            riderActiveOrderCount: activeSummary.get(order.dispatchDeliveryPartnerId)?.count || 0,
+            riderActiveOrderIds: activeSummary.get(order.dispatchDeliveryPartnerId)?.ids || [],
         };
     });
 }

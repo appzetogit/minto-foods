@@ -4,6 +4,7 @@ import { Loader } from "@googlemaps/js-api-loader"
 import { adminAPI } from "@food/api"
 import { subscribeAllDeliveryLocations } from "@food/realtimeTracking"
 import { getGoogleMapsApiKey } from "@food/utils/googleMapsApiKey"
+import MultiOrderBadge, { MULTI_ORDER_COLOR } from "@food/components/admin/orders/MultiOrderBadge"
 
 const debugError = () => {}
 
@@ -22,6 +23,7 @@ const RIDER_STATUS = {
 const STATUS_FILTERS = [
   { key: "all", label: "All" },
   { key: "on_order", label: "On order" },
+  { key: "multi", label: "Multi-order" },
   { key: "vacant", label: "Vacant" },
   { key: "offline", label: "Offline" },
 ]
@@ -44,6 +46,27 @@ const describeDestination = (activeOrder) => {
   return `${stage === "to_drop" ? "Drop" : "Pickup"}: ${place || "location not set"}`
 }
 
+/**
+ * Multi-order: the rider carries 2+ accepted, unfinished orders. Count/ids come
+ * from the API (riderActiveOrderCount on /delivery/active-orders,
+ * activeOrderCount on /delivery/partners); the accepted rows we have are a
+ * fallback so the badge still works if one of them is missing.
+ */
+const getMultiOrder = (deliveryman, riderOrders) => {
+  const accepted = riderOrders.filter((order) => order.accepted)
+  const fromOrders = riderOrders.find((order) => Number(order.riderActiveOrderCount) > 0)
+  const count = Math.max(
+    Number(fromOrders?.riderActiveOrderCount) || 0,
+    Number(deliveryman?.activeOrderCount) || 0,
+    accepted.length,
+  )
+  const ids =
+    (fromOrders?.riderActiveOrderIds?.length && fromOrders.riderActiveOrderIds) ||
+    (deliveryman?.activeOrderIds?.length && deliveryman.activeOrderIds) ||
+    accepted.map((order) => order.orderNumber)
+  return { count, ids, onMultiOrder: count >= 2 || deliveryman?.onMultiOrder === true }
+}
+
 const hasCoordinates = (point) => Number.isFinite(point?.lat) && Number.isFinite(point?.lng)
 
 // Marker labels sit on the map tiles, so give them a solid pill to stay readable.
@@ -57,6 +80,9 @@ const MARKER_LABEL_CSS = `
     font-weight: 700;
     white-space: nowrap;
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.35);
+  }
+  .rider-map-label-multi {
+    background: #c026d3;
   }
 `
 
@@ -177,6 +203,7 @@ export default function DeliveryLiveTracking() {
 
   const [deliverymen, setDeliverymen] = useState([])
   const [activeOrdersByRider, setActiveOrdersByRider] = useState({})
+  const [ordersByRider, setOrdersByRider] = useState({})
   const [locationsById, setLocationsById] = useState({})
   const [selectedDeliveryId, setSelectedDeliveryId] = useState("")
   const [searchQuery, setSearchQuery] = useState("")
@@ -212,15 +239,19 @@ export default function DeliveryLiveTracking() {
     try {
       const response = await adminAPI.getRiderActiveOrders()
       const orders = response?.data?.data?.orders || []
-      // A rider normally holds one order; if more, show the one closest to done.
+      // The route arrow follows the order closest to done; every order the
+      // rider holds is kept for the multi-order list.
       const byRider = {}
+      const allByRider = {}
       orders.forEach((order) => {
+        ;(allByRider[order.riderId] ||= []).push(order)
         const current = byRider[order.riderId]
         if (!current || (order.stage === "to_drop" && current.stage !== "to_drop")) {
           byRider[order.riderId] = order
         }
       })
       setActiveOrdersByRider(byRider)
+      setOrdersByRider(allByRider)
     } catch (error) {
       debugError("Failed to load rider active orders:", error)
     }
@@ -335,6 +366,8 @@ export default function DeliveryLiveTracking() {
       const freshestLocation = getFreshestLocation(liveLocation, dbLocation)
       const hasCoordinates = Number.isFinite(freshestLocation?.lat) && Number.isFinite(freshestLocation?.lng)
       const activeOrder = activeOrdersByRider[deliveryId] || null
+      const riderOrders = ordersByRider[deliveryId] || []
+      const multi = getMultiOrder(deliveryman, riderOrders)
       // A rider holding an order is working even if the online flag lagged.
       const isOnline = isDeliveryOnlineFromDb(deliveryman) || Boolean(activeOrder)
 
@@ -345,12 +378,16 @@ export default function DeliveryLiveTracking() {
         zone: deliveryman?.zone?.name || deliveryman?.zoneName || deliveryman?.serviceZone || "N/A",
         isOnline,
         activeOrder,
+        riderOrders,
+        multiCount: multi.count,
+        multiOrderIds: multi.ids,
+        onMultiOrder: multi.onMultiOrder,
         status: getRiderStatus(isOnline, activeOrder),
         location: isOnline && hasCoordinates ? freshestLocation : null,
         lastSeen: freshestLocation?.timestamp || deliveryman?.lastLocationAt || null,
       }
     }).filter((deliveryman) => deliveryman.id)
-  }, [deliverymen, locationsById, activeOrdersByRider])
+  }, [deliverymen, locationsById, activeOrdersByRider, ordersByRider])
 
   const filteredDeliveryRows = useMemo(() => {
     const normalizedSearch = searchQuery.trim().toLowerCase()
@@ -358,6 +395,7 @@ export default function DeliveryLiveTracking() {
       const matchesStatus =
         statusFilter === "all" ||
         (statusFilter === "on_order" && Boolean(deliveryman.activeOrder)) ||
+        (statusFilter === "multi" && deliveryman.onMultiOrder) ||
         (statusFilter === "vacant" && deliveryman.status === "vacant") ||
         (statusFilter === "offline" && !deliveryman.isOnline)
       const matchesSearch =
@@ -376,6 +414,7 @@ export default function DeliveryLiveTracking() {
   const onOrderCount = deliveryRows.filter((deliveryman) => deliveryman.activeOrder).length
   const vacantCount = deliveryRows.filter((deliveryman) => deliveryman.status === "vacant").length
   const offlineCount = deliveryRows.filter((deliveryman) => !deliveryman.isOnline).length
+  const multiCount = deliveryRows.filter((deliveryman) => deliveryman.onMultiOrder).length
 
   useEffect(() => {
     const google = window.google
@@ -399,21 +438,23 @@ export default function DeliveryLiveTracking() {
       }
 
       const statusMeta = RIDER_STATUS[deliveryman.status] || RIDER_STATUS.vacant
+      // Multi-order riders: bigger dot with a thick magenta ring and "×N".
+      const multi = deliveryman.onMultiOrder
       const icon = {
         path: google.maps.SymbolPath.CIRCLE,
         fillColor: statusMeta.color,
         fillOpacity: 1,
-        strokeColor: "#ffffff",
-        strokeWeight: 3,
-        scale: 9,
+        strokeColor: multi ? MULTI_ORDER_COLOR : "#ffffff",
+        strokeWeight: multi ? 5 : 3,
+        scale: multi ? 12 : 9,
         // In path units (× scale): puts the name pill just under the dot.
-        labelOrigin: new google.maps.Point(0, 3.2),
+        labelOrigin: new google.maps.Point(0, multi ? 2.8 : 3.2),
       }
       const label = {
-        text: deliveryman.name,
+        text: multi ? `${deliveryman.name} ×${deliveryman.multiCount}` : deliveryman.name,
         color: "#ffffff",
         fontWeight: "700",
-        className: "rider-map-label",
+        className: multi ? "rider-map-label rider-map-label-multi" : "rider-map-label",
       }
 
       let marker = markersRef.current.get(deliveryman.id)
@@ -426,7 +467,10 @@ export default function DeliveryLiveTracking() {
       }
 
       marker.setPosition(position)
-      marker.setTitle(`${deliveryman.name} · ${statusMeta.label}`)
+      marker.setTitle(
+        `${deliveryman.name} · ${statusMeta.label}${multi ? ` · Multi-order ×${deliveryman.multiCount}: ${deliveryman.multiOrderIds.join(", ")}` : ""}`,
+      )
+      marker.setZIndex(multi ? 12 : 10)
       marker.setIcon(icon)
       marker.setLabel(label)
 
@@ -436,7 +480,15 @@ export default function DeliveryLiveTracking() {
           <div style="font-weight:700;color:#0f172a;margin-bottom:4px;">${escapeHtml(deliveryman.name)}</div>
           <div style="font-size:12px;color:#475569;margin-bottom:4px;">${escapeHtml(deliveryman.phone)}</div>
           <div style="font-size:12px;color:${statusMeta.color};font-weight:700;">${statusMeta.label}</div>
-          ${activeOrder ? `
+          ${multi ? `
+            <div style="display:inline-block;margin-top:6px;padding:1px 8px;border-radius:9999px;background:#fae8ff;color:${MULTI_ORDER_COLOR};font-size:11px;font-weight:700;">Multi-order ×${deliveryman.multiCount}</div>
+            ${deliveryman.riderOrders.length
+              ? deliveryman.riderOrders.map((order) => `
+                <div style="font-size:12px;color:#0f172a;margin-top:4px;">Order ${escapeHtml(order.orderNumber)}${order.accepted ? "" : " (offered)"}</div>
+                <div style="font-size:12px;color:#475569;">${escapeHtml(describeDestination(order))}</div>
+              `).join("")
+              : `<div style="font-size:12px;color:#0f172a;margin-top:4px;">Orders ${escapeHtml(deliveryman.multiOrderIds.join(", "))}</div>`}
+          ` : activeOrder ? `
             <div style="font-size:12px;color:#0f172a;margin-top:6px;">Order ${escapeHtml(activeOrder.orderNumber)}</div>
             <div style="font-size:12px;color:#475569;margin-top:2px;">${escapeHtml(describeDestination(activeOrder))}</div>
           ` : ""}
@@ -709,6 +761,9 @@ export default function DeliveryLiveTracking() {
                   <div>
                     <h3 className="font-semibold text-slate-900">{deliveryman.name}</h3>
                     <p className="mt-1 text-sm text-slate-500">{deliveryman.phone}</p>
+                    {deliveryman.onMultiOrder ? (
+                      <MultiOrderBadge className="mt-1" count={Math.max(2, deliveryman.multiCount)} orderIds={deliveryman.multiOrderIds} />
+                    ) : null}
                   </div>
                   <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold ${
                     RIDER_STATUS[deliveryman.status].badge
@@ -717,7 +772,21 @@ export default function DeliveryLiveTracking() {
                     {RIDER_STATUS[deliveryman.status].label}
                   </span>
                 </div>
-                {deliveryman.activeOrder && (
+                {deliveryman.onMultiOrder && deliveryman.riderOrders.length > 1 ? (
+                  <div className="mt-2 space-y-1 rounded-lg bg-fuchsia-50 px-2.5 py-2 text-xs ring-1 ring-fuchsia-200">
+                    {deliveryman.riderOrders.map((order) => (
+                      <div key={order.orderId}>
+                        <p className="font-semibold text-slate-800">
+                          Order {order.orderNumber}{order.accepted ? "" : " (offered)"}
+                        </p>
+                        <p className="mt-0.5 flex items-start gap-1 text-slate-600">
+                          <Navigation className="mt-0.5 h-3 w-3 shrink-0" />
+                          <span>{describeDestination(order)}</span>
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                ) : deliveryman.activeOrder && (
                   <div className="mt-2 rounded-lg bg-slate-50 px-2.5 py-2 text-xs">
                     <p className="font-semibold text-slate-800">Order {deliveryman.activeOrder.orderNumber}</p>
                     <p className="mt-0.5 flex items-start gap-1 text-slate-600">
@@ -747,6 +816,10 @@ export default function DeliveryLiveTracking() {
                       {RIDER_STATUS[key].label}
                     </span>
                   ))}
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-3 w-3 rounded-full border-[3px]" style={{ borderColor: MULTI_ORDER_COLOR }} />
+                    Multi-order ({multiCount})
+                  </span>
                   <span>Arrow → R restaurant / C customer</span>
                 </div>
               </div>
@@ -761,6 +834,14 @@ export default function DeliveryLiveTracking() {
                   {selectedDeliveryman.activeOrder && (
                     <p className="text-xs text-slate-500">{describeDestination(selectedDeliveryman.activeOrder)}</p>
                   )}
+                  {selectedDeliveryman.onMultiOrder ? (
+                    <MultiOrderBadge
+                      showIds
+                      className="mt-1"
+                      count={Math.max(2, selectedDeliveryman.multiCount)}
+                      orderIds={selectedDeliveryman.multiOrderIds}
+                    />
+                  ) : null}
                 </div>
               )}
             </div>

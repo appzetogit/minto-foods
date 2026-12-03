@@ -11,6 +11,7 @@ import {
   statusRowStyle,
 } from "./orderStatusColors"
 import PhoneLink from "./PhoneLink"
+import MultiOrderBadge from "./MultiOrderBadge"
 import { PrepCountdown, HandoverBadge } from "./PrepTimer"
 import { Popover, PopoverContent, PopoverTrigger } from "@food/components/ui/popover"
 
@@ -577,6 +578,11 @@ export default function OrdersTable({
                         <span className="text-sm font-semibold text-slate-800">
                           {order.deliveryPartnerName}
                         </span>
+                        <MultiOrderBadge
+                          className="mt-0.5"
+                          count={order.riderActiveOrderCount}
+                          orderIds={order.riderActiveOrderIds}
+                        />
                         {order.deliveryPartnerPhone ? (
                           <PhoneLink phone={order.deliveryPartnerPhone} className="mt-0.5 text-xs text-slate-500" />
                         ) : (

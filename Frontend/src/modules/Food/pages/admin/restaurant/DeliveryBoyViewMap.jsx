@@ -7,6 +7,7 @@ import { Loader } from "@googlemaps/js-api-loader"
 import { subscribeAllDeliveryLocations } from "@food/realtimeTracking"
 import bikeLogo from "@food/assets/bikelogo.png"
 import { PlaceAutocomplete } from "@food/utils/placesNew"
+import { MULTI_ORDER_COLOR } from "@food/components/admin/orders/MultiOrderBadge"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -34,6 +35,8 @@ export default function DeliveryBoyViewMap() {
   useEffect(() => {
     fetchZones()
     fetchDeliveryPartnerDirectory()
+    // Keeps names and the multi-order counts fresh (one request, 30s).
+    const directoryTimer = setInterval(fetchDeliveryPartnerDirectory, 30000)
     loadGoogleMaps()
 
     const unsubscribeRealtime = subscribeAllDeliveryLocations(
@@ -58,6 +61,9 @@ export default function DeliveryBoyViewMap() {
               _id: String(deliveryId),
               name: meta.name || meta.fullName || "Delivery Partner",
               phone: meta.phone || "N/A",
+              activeOrderCount: meta.activeOrderCount || 0,
+              activeOrderIds: meta.activeOrderIds || [],
+              onMultiOrder: meta.onMultiOrder === true,
               availability: {
                 isOnline: true,
                 currentLocation: {
@@ -82,6 +88,7 @@ export default function DeliveryBoyViewMap() {
     )
 
     return () => {
+      clearInterval(directoryTimer)
       if (typeof unsubscribeRealtime === "function") unsubscribeRealtime()
     }
   }, [])
@@ -161,7 +168,10 @@ export default function DeliveryBoyViewMap() {
           nextMap.set(String(boyId), {
             name: boy?.name || boy?.fullData?.name || "Delivery Partner",
             fullName: boy?.fullName || boy?.fullData?.fullName || "",
-            phone: boy?.phone || boy?.fullData?.phone || "N/A"
+            phone: boy?.phone || boy?.fullData?.phone || "N/A",
+            activeOrderCount: Number(boy?.activeOrderCount) || 0,
+            activeOrderIds: Array.isArray(boy?.activeOrderIds) ? boy.activeOrderIds : [],
+            onMultiOrder: boy?.onMultiOrder === true || Number(boy?.activeOrderCount) >= 2,
           })
         })
         deliveryMetaByIdRef.current = nextMap
@@ -483,7 +493,29 @@ export default function DeliveryBoyViewMap() {
       const bikeIcon = {
         url: rotatedIconUrl,
         scaledSize: new google.maps.Size(50, 50), // Size of bike icon
-        anchor: new google.maps.Point(25, 25) // Center point
+        anchor: new google.maps.Point(25, 25), // Center point
+        labelOrigin: new google.maps.Point(25, -6), // "×N" just above the bike
+      }
+      // Multi-order: magenta ring around the bike and the order count on top.
+      const multiCount = Number(fullData.activeOrderCount) || 0
+      const onMultiOrder = fullData.onMultiOrder === true || multiCount >= 2
+      const multiIds = Array.isArray(fullData.activeOrderIds) ? fullData.activeOrderIds : []
+      if (onMultiOrder) {
+        const ring = new google.maps.Marker({
+          position: { lat, lng },
+          map,
+          clickable: false,
+          zIndex: 999,
+          icon: {
+            path: google.maps.SymbolPath.CIRCLE,
+            scale: 24,
+            fillColor: MULTI_ORDER_COLOR,
+            fillOpacity: 0.15,
+            strokeColor: MULTI_ORDER_COLOR,
+            strokeWeight: 4,
+          },
+        })
+        deliveryBoyMarkersRef.current.push(ring)
       }
       const lastUpdate = availability?.lastLocationUpdate || currentLocation?.lastUpdate
 
@@ -492,8 +524,11 @@ export default function DeliveryBoyViewMap() {
         position: { lat, lng },
         map: map,
         icon: bikeIcon,
-        title: boyName,
-        zIndex: 1000, // Show above zones
+        title: onMultiOrder ? `${boyName} · Multi-order ×${multiCount}${multiIds.length ? `: ${multiIds.join(", ")}` : ""}` : boyName,
+        zIndex: onMultiOrder ? 1001 : 1000, // Show above zones
+        label: onMultiOrder
+          ? { text: `×${Math.max(2, multiCount)}`, color: MULTI_ORDER_COLOR, fontWeight: "800", fontSize: "14px" }
+          : undefined,
       })
 
       // Create info window
@@ -511,6 +546,12 @@ export default function DeliveryBoyViewMap() {
                 <strong>Status:</strong> 
                 <span style="color: #10b981; font-weight: 600;">Online</span>
               </div>
+              ${onMultiOrder ? `
+                <div style="margin-top: 6px;">
+                  <span style="display:inline-block;padding:1px 8px;border-radius:9999px;background:#fae8ff;color:${MULTI_ORDER_COLOR};font-size:11px;font-weight:700;">Multi-order ×${Math.max(2, multiCount)}</span>
+                  ${multiIds.length ? `<div style="margin-top:4px;color:#0f172a;"><strong>Orders:</strong> ${multiIds.map((id) => String(id).replace(/[&<>"']/g, "")).join(", ")}</div>` : ""}
+                </div>
+              ` : ""}
               ${lastUpdate ? `
                 <div style="margin-top: 8px; font-size: 12px; color: #94a3b8;">
                   Last updated: ${new Date(lastUpdate).toLocaleTimeString()}

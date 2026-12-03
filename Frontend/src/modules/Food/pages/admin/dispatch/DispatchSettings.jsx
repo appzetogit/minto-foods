@@ -3,6 +3,7 @@ import { Link } from "react-router-dom"
 import { toast } from "sonner"
 import { Loader2, Save } from "lucide-react"
 import { adminAPI } from "@food/api"
+import { MultiOrderBanner, useMultiOrderSwitch } from "@food/components/admin/orders/MultiOrderSwitch"
 
 /**
  * Dispatch Settings: how orders get a rider.
@@ -20,7 +21,7 @@ const MANUAL_WARNING = (where) =>
 
 export default function DispatchSettings() {
   const [data, setData] = useState(null)
-  const [form, setForm] = useState({ dispatchMode: "auto", riderAcceptWindowSeconds: 45, manualAcceptWindowSeconds: 120, manualQueueAlertMinutes: 5, maxActiveOrdersPerRider: 1, riderPayCancelAtRestaurant: 10 })
+  const [form, setForm] = useState({ dispatchMode: "auto", riderAcceptWindowSeconds: 45, manualAcceptWindowSeconds: 120, manualQueueAlertMinutes: 5, maxActiveOrdersPerRider: 1, riderPayCancelAtRestaurant: 10, multiOrderVacantRadiusKm: 4, multiOrderSameCustomerMinutes: 15 })
   const [saving, setSaving] = useState("")
 
   const load = async () => {
@@ -34,6 +35,8 @@ export default function DispatchSettings() {
         manualQueueAlertMinutes: d.manualQueueAlertMinutes || 5,
         maxActiveOrdersPerRider: d.maxActiveOrdersPerRider || 1,
         riderPayCancelAtRestaurant: d.riderPayCancelAtRestaurant ?? 10,
+        multiOrderVacantRadiusKm: d.multiOrderVacantRadiusKm ?? 4,
+        multiOrderSameCustomerMinutes: d.multiOrderSameCustomerMinutes ?? 15,
       })
     } catch (e) {
       toast.error(errText(e, "Could not load dispatch settings"))
@@ -42,6 +45,9 @@ export default function DispatchSettings() {
   useEffect(() => {
     load()
   }, [])
+
+  // Multi-orders kill switch: saves straight away, on its own.
+  const multi = useMultiOrderSwitch({ initial: data, onChange: setData, selfLoad: false })
 
   const saveGlobal = async () => {
     if (form.dispatchMode === "manual" && data?.dispatchMode !== "manual" && !window.confirm(MANUAL_WARNING("in every zone that follows the default"))) return
@@ -54,6 +60,8 @@ export default function DispatchSettings() {
         manualQueueAlertMinutes: Number(form.manualQueueAlertMinutes),
         maxActiveOrdersPerRider: Number(form.maxActiveOrdersPerRider),
         riderPayCancelAtRestaurant: Number(form.riderPayCancelAtRestaurant),
+        multiOrderVacantRadiusKm: Number(form.multiOrderVacantRadiusKm),
+        multiOrderSameCustomerMinutes: Math.round(Number(form.multiOrderSameCustomerMinutes)),
       })))
       toast.success("Dispatch settings saved")
     } catch (e) {
@@ -98,6 +106,8 @@ export default function DispatchSettings() {
             <Link to="/admin/food/dispatch/assign" className="text-blue-600 underline">Assign Rider</Link>.
           </p>
         </div>
+
+        <MultiOrderBanner enabled={multi.enabled} saving={multi.saving} onToggle={multi.setEnabled} />
 
         <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
           <h2 className="text-base font-semibold text-slate-900">Platform default</h2>
@@ -159,6 +169,32 @@ export default function DispatchSettings() {
                 className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
               />
               <span className="block text-xs text-slate-400 mt-1">1 = one trip at a time. Raise it at peak time so a rider on a trip can still be offered or assigned another order (needs the latest rider app).</span>
+            </label>
+            <label className="text-sm text-slate-700">
+              Free-rider radius (km, road distance)
+              <input
+                type="number"
+                min="0.5"
+                max="20"
+                step="0.5"
+                value={form.multiOrderVacantRadiusKm}
+                onChange={(e) => setForm((f) => ({ ...f, multiOrderVacantRadiusKm: e.target.value }))}
+                className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+              />
+              <span className="block text-xs text-slate-400 mt-1">If a rider with no order is within this road distance of the restaurant, the order goes to them instead of being added to a busy rider.</span>
+            </label>
+            <label className="text-sm text-slate-700">
+              Same-customer window (minutes)
+              <input
+                type="number"
+                min="0"
+                max="120"
+                step="1"
+                value={form.multiOrderSameCustomerMinutes}
+                onChange={(e) => setForm((f) => ({ ...f, multiOrderSameCustomerMinutes: e.target.value }))}
+                className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+              />
+              <span className="block text-xs text-slate-400 mt-1">Orders from the same customer placed within this many minutes can go to the rider already carrying their first order.</span>
             </label>
             <label className="text-sm text-slate-700">
               Rider pay when an order is cancelled after the rider reached the restaurant (₹)
