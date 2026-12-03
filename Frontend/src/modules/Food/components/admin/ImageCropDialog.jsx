@@ -37,9 +37,19 @@ async function cropToFile(src, area, { aspect, outputWidth, name, type }) {
   canvas.height = height
   const ctx = canvas.getContext("2d")
   ctx.imageSmoothingQuality = "high"
-  ctx.drawImage(img, area.x, area.y, area.width, area.height, 0, 0, width, height)
   // PNG keeps transparency; everything else becomes a compact JPEG.
   const outType = type === "image/png" ? "image/png" : "image/jpeg"
+  // Zoomed out past the photo's edges ("fit whole photo"), the area reaches
+  // outside it: that part is white rather than black in a JPEG.
+  if (outType === "image/jpeg") {
+    ctx.fillStyle = "#ffffff"
+    ctx.fillRect(0, 0, width, height)
+  }
+  // The whole photo drawn shifted and scaled, rather than a source rectangle:
+  // a source rectangle partly outside the photo is not drawn the same way in
+  // every browser.
+  const scale = width / area.width
+  ctx.drawImage(img, -area.x * scale, -area.y * scale, img.naturalWidth * scale, img.naturalHeight * scale)
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, outType, 0.9))
   if (!blob) throw new Error("Could not crop this image")
   const base = String(name || "image").replace(/\.[^.]+$/, "")
@@ -53,12 +63,22 @@ export default function ImageCropDialog({ file, aspect = 1, title = "Crop image"
   const [area, setArea] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
+  // The zoom at which the whole photo fits inside the crop frame. Below 1
+  // for any photo whose shape differs from the frame: at the old minimum of 1
+  // a wide photo always lost its sides in a square frame.
+  const [media, setMedia] = useState(null)
+  const [cropSize, setCropSize] = useState(null)
+  const fitZoom = media && cropSize
+    ? Math.min(1, cropSize.width / media.width, cropSize.height / media.height)
+    : 1
+  const minZoom = Math.max(0.1, Math.min(fitZoom, 1))
 
   useEffect(() => {
     let alive = true
     setSrc("")
     setCrop({ x: 0, y: 0 })
     setZoom(1)
+    setMedia(null)
     setError("")
     if (file) {
       readAsDataUrl(file)
@@ -86,7 +106,15 @@ export default function ImageCropDialog({ file, aspect = 1, title = "Crop image"
 
   if (!file) return null
 
-  const ratioLabel = aspect === 1 ? "square" : `${Math.round(aspect * 3)}:3`
+  // The nearest simple ratio (16:9, 5:3, 4:3 ...): `aspect * 3 : 3` read 16:9 as "5:3".
+  const ratioLabel = (() => {
+    if (Math.abs(aspect - 1) < 0.01) return "square"
+    for (let h = 1; h <= 20; h++) {
+      const w = aspect * h
+      if (Math.abs(w - Math.round(w)) < 0.02) return `${Math.round(w)}:${h}`
+    }
+    return `${aspect.toFixed(2)}:1`
+  })()
 
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-4">
@@ -107,6 +135,12 @@ export default function ImageCropDialog({ file, aspect = 1, title = "Crop image"
               onCropChange={setCrop}
               onZoomChange={setZoom}
               onCropComplete={onCropComplete}
+              onMediaLoaded={setMedia}
+              onCropSizeChange={setCropSize}
+              minZoom={minZoom}
+              maxZoom={4}
+              // Lets the photo sit smaller than the frame when zoomed out.
+              restrictPosition={zoom >= 1}
               objectFit="contain"
             />
           ) : (
@@ -115,10 +149,42 @@ export default function ImageCropDialog({ file, aspect = 1, title = "Crop image"
             </div>
           )}
         </div>
-        <label className="flex items-center gap-3 text-sm text-slate-600">
-          Zoom
-          <input type="range" min={1} max={4} step={0.05} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className="flex-1" />
-        </label>
+        <div className="flex items-center gap-3 text-sm text-slate-600">
+          <label className="flex flex-1 items-center gap-3">
+            Zoom
+            <input
+              type="range"
+              min={minZoom}
+              max={4}
+              step={0.01}
+              value={zoom}
+              onChange={(e) => setZoom(Number(e.target.value))}
+              className="flex-1"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              setZoom(minZoom)
+              setCrop({ x: 0, y: 0 })
+            }}
+            disabled={!media || minZoom >= 1}
+            className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-medium hover:bg-slate-50 disabled:opacity-40"
+            title="Show the whole photo inside the frame; the empty edges are filled white"
+          >
+            Fit whole photo
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setZoom(1)
+              setCrop({ x: 0, y: 0 })
+            }}
+            className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-medium hover:bg-slate-50"
+          >
+            Fill frame
+          </button>
+        </div>
         {error ? <p className="text-sm text-red-600">{error}</p> : null}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onCancel} disabled={busy} className="px-4 py-2 rounded-lg border border-slate-300 text-sm">

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { adminAPI } from "@food/api"
+import { useImageCropQueue } from "@food/components/admin/useImageCropQueue"
 import { ArrowDown, ArrowUp, Image as ImageIcon, Loader2, Pencil, Plus, Trash2, Upload, X } from "lucide-react"
 
 /**
@@ -50,6 +51,8 @@ export default function OfferBanners() {
   const [editingId, setEditingId] = useState(null)
   const [zones, setZones] = useState([])
   const fileRef = useRef(null)
+  // Cropped to the 5:3 card the app's offer banner carousel shows.
+  const { cropImages, cropDialog } = useImageCropQueue()
 
   const load = async () => {
     setError("")
@@ -201,6 +204,7 @@ export default function OfferBanners() {
 
   return (
     <div className="p-3 bg-slate-50 min-h-screen">
+      {cropDialog}
       <div className="w-full mx-auto max-w-6xl space-y-4">
         <div className="bg-white rounded-xl border border-slate-200 p-5">
           <h1 className="text-xl font-bold text-slate-900">Offer Banners</h1>
@@ -235,7 +239,7 @@ export default function OfferBanners() {
           <div className="grid gap-4 lg:grid-cols-[280px,1fr]">
             <div>
               <label className="block w-full cursor-pointer">
-                <div className="aspect-[21/9] rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 flex items-center justify-center overflow-hidden">
+                <div className="aspect-[5/3] rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 flex items-center justify-center overflow-hidden">
                   {form.preview ? (
                     <img src={form.preview} alt="Banner preview" className="w-full h-full object-cover" />
                   ) : (
@@ -249,11 +253,18 @@ export default function OfferBanners() {
                   type="file"
                   accept="image/*"
                   className="hidden"
-                  onChange={(e) => pickFile(e.target.files?.[0])}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    // Reset so picking the same file again still opens the cropper.
+                    e.target.value = ""
+                    if (!file) return
+                    if (!file.type.startsWith("image/")) return setError("That file is not an image.")
+                    cropImages([file], { kind: "offerBanner", title: "Crop offer banner (5:3)", onDone: ([cropped]) => pickFile(cropped) })
+                  }}
                 />
               </label>
               <p className="mt-1 text-xs text-slate-500">
-                Wide artwork, up to {MAX_MB}MB. {isEditing ? "Leave it to keep the current image." : ""}
+                Cropped to 5:3, as the app shows it. Up to {MAX_MB}MB. {isEditing ? "Leave it to keep the current image." : ""}
               </p>
             </div>
 
@@ -418,7 +429,7 @@ export default function OfferBanners() {
                 return (
                   <div key={banner.id} className="flex flex-col sm:flex-row gap-3 border border-slate-200 rounded-lg p-3">
                     <div className="sm:w-56 shrink-0">
-                      <div className="aspect-[21/9] rounded-md overflow-hidden bg-slate-100">
+                      <div className="aspect-[5/3] rounded-md overflow-hidden bg-slate-100">
                         <img src={banner.imageUrl} alt={banner.title || "Offer banner"} className="w-full h-full object-cover" />
                       </div>
                     </div>

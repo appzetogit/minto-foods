@@ -27,6 +27,7 @@ import { Switch } from "@food/components/ui/switch"
 import { useNavigate } from "react-router-dom"
 import { restaurantAPI, uploadAPI } from "@food/api"
 import { isFlutterBridgeAvailable, openGallery } from "@food/utils/imageUploadUtils"
+import { useImageCropQueue } from "@food/components/admin/useImageCropQueue"
 import { toast } from "sonner"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
@@ -765,6 +766,8 @@ function SimpleCalendar({ selectedDate, onDateSelect, isOpen, onClose }) {
 }
 
 export default function Inventory() {
+  // Add-on images are cropped square before upload.
+  const { cropImages, cropDialog } = useImageCropQueue()
   const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState(() => {
     try {
@@ -1170,16 +1173,21 @@ export default function Inventory() {
     setAddonImagePreview(preview)
   }
 
+  const cropAddonImage = (file) => {
+    if (!file) return
+    cropImages([file], { kind: "addon", title: "Crop add-on image", onDone: ([cropped]) => handleAddonImageFileSelect(cropped) })
+  }
+
   const handleAddonImageSelect = (e) => {
     const file = e.target.files?.[0]
-    handleAddonImageFileSelect(file)
+    cropAddonImage(file)
     e.target.value = ""
   }
 
   const handleAddonGalleryPick = async () => {
     if (isFlutterBridgeAvailable()) {
       await openGallery({
-        onSelectFile: handleAddonImageFileSelect,
+        onSelectFile: cropAddonImage,
         fileNamePrefix: "restaurant-addon-image",
       })
       return
@@ -1881,6 +1889,7 @@ export default function Inventory() {
 
   return (
     <div className="min-h-screen bg-[#f3f5f8] flex flex-col md:h-full md:overflow-hidden">
+      {cropDialog}
       {/* Navbar - mobile only (component also hides on md+) */}
       <div className="sticky top-0 z-50 bg-white md:hidden">
         <RestaurantNavbar

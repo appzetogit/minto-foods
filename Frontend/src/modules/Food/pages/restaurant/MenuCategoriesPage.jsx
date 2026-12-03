@@ -20,6 +20,7 @@ import { restaurantAPI, uploadAPI } from "@food/api"
 import { toast } from "sonner"
 import { ImageSourcePicker } from "@food/components/ImageSourcePicker"
 import { isFlutterBridgeAvailable } from "@food/utils/imageUploadUtils"
+import { useImageCropQueue } from "@food/components/admin/useImageCropQueue"
 
 const defaultFormData = {
   name: "",
@@ -59,6 +60,8 @@ export default function MenuCategoriesPage() {
   const [isPhotoPickerOpen, setIsPhotoPickerOpen] = useState(false)
   const [isPureVegRestaurant, setIsPureVegRestaurant] = useState(false)
   const fileInputRef = useRef(null)
+  // Category images are cropped square, as the app's round category chips show them.
+  const { cropImages, cropDialog } = useImageCropQueue()
 
   useEffect(() => {
     fetchCategories()
@@ -163,6 +166,11 @@ export default function MenuCategoriesPage() {
   }
 
   const handleImageFileChange = (file) => {
+    if (!file) return
+    cropImages([file], { kind: "category", title: "Crop category image", onDone: ([cropped]) => applyCategoryImage(cropped) })
+  }
+
+  const applyCategoryImage = (file) => {
     if (!file) return
     if (file.size > 5 * 1024 * 1024) {
       toast.error("Image size exceeds 5MB limit.")
@@ -344,7 +352,12 @@ export default function MenuCategoriesPage() {
           type="file"
           className="hidden"
           accept="image/*"
-          onChange={(e) => handleImageFileChange(e.target.files?.[0])}
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            // Reset so picking the same file again still opens the cropper.
+            e.target.value = ""
+            handleImageFileChange(file)
+          }}
         />
       </div>
 
@@ -385,6 +398,7 @@ export default function MenuCategoriesPage() {
 
   return (
     <div className="min-h-screen bg-slate-50 pb-24 md:pb-8 md:h-full md:overflow-y-auto">
+      {cropDialog}
       <div className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
         <div className="px-4 py-3 flex items-center gap-3 md:px-8 md:py-5">
           <button

@@ -9,6 +9,7 @@ import { Button } from "@food/components/ui/button"
 import { adminAPI, uploadAPI, zoneAPI } from "@food/api"
 import { toast } from "sonner"
 import CuisinePicker from "@food/components/admin/restaurant/CuisinePicker"
+import { useImageCropQueue } from "@food/components/admin/useImageCropQueue"
 import LocationPinMap from "@food/components/admin/restaurant/LocationPinMap"
 import { PlaceAutocomplete } from "@food/utils/placesNew"
 const debugLog = (...args) => {}
@@ -149,6 +150,9 @@ const clearAllFilesFromDB = async () => {
 
 export default function AddRestaurant() {
   const navigate = useNavigate()
+  // Pictures are cropped before upload: the logo square (round badge in the
+  // app), menu images 16:9 (the slides of the app's restaurant card).
+  const { cropImages, cropDialog } = useImageCropQueue()
   const [step, setStep] = useState(1)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [showSuccessDialog, setShowSuccessDialog] = useState(false)
@@ -1198,7 +1202,12 @@ export default function AddRestaurant() {
               onChange={(e) => {
                 const files = Array.from(e.target.files || [])
                 if (files.length) {
-                  setStep2((prev) => ({ ...prev, menuImages: [...(prev.menuImages || []), ...files] }))
+                  // Menu images are the slides of the app's restaurant card (16:9).
+                  cropImages(files, {
+                    kind: "restaurantCover",
+                    title: "Crop menu image (16:9)",
+                    onDone: (cropped) => setStep2((prev) => ({ ...prev, menuImages: [...(prev.menuImages || []), ...cropped] })),
+                  })
                   e.target.value = ''
                 }
               }}
@@ -1249,7 +1258,13 @@ export default function AddRestaurant() {
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0] || null
-                if (file) setStep2((prev) => ({ ...prev, profileImage: file }))
+                if (file) {
+                  cropImages([file], {
+                    kind: "restaurantLogo",
+                    title: "Crop restaurant logo",
+                    onDone: ([cropped]) => setStep2((prev) => ({ ...prev, profileImage: cropped })),
+                  })
+                }
                 e.target.value = ''
               }}
             />
@@ -1543,6 +1558,7 @@ export default function AddRestaurant() {
 
   return (
     <div className="min-h-screen bg-gray-100 flex flex-col">
+      {cropDialog}
       <header className="px-4 py-4 sm:px-6 sm:py-5 bg-white flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Building2 className="w-5 h-5 text-blue-600" />

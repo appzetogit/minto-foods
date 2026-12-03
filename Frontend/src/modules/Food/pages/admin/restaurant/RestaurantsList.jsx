@@ -14,6 +14,7 @@ import restaurantIcon from "@food/assets/Dashboard-icons/image2.png"
 import inactiveIcon from "@food/assets/Dashboard-icons/image3.png"
 import { zoneLabel } from "@food/utils/entityLabels"
 import RestaurantBusinessEditor from "@food/components/admin/restaurant/RestaurantBusinessEditor"
+import { useImageCropQueue } from "@food/components/admin/useImageCropQueue"
 import { PlaceDetails, PlaceSuggestions } from "@food/utils/placesNew"
 
 /** Phone inputs take digits only, at most 10 (an Indian mobile). */
@@ -272,6 +273,8 @@ const getPrimaryRestaurantImage = (restaurant, fallback = "") => {
 
 export default function RestaurantsList() {
   const navigate = useNavigate()
+  // The logo shows as a round badge in the app: cropped square before upload.
+  const { cropImages, cropDialog } = useImageCropQueue()
   const [searchQuery, setSearchQuery] = useState("")
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("")
   const [restaurants, setRestaurants] = useState([])
@@ -1354,6 +1357,7 @@ export default function RestaurantsList() {
 
   return (
     <div className="h-full overflow-y-auto bg-slate-50 p-4 lg:p-6">
+      {cropDialog}
       <div className="max-w-7xl mx-auto">
         {/* Page Header */}
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-6">
@@ -1860,12 +1864,21 @@ export default function RestaurantsList() {
                           type="file"
                           accept="image/*"
                           onChange={(e) => {
-                            const file = e.target.files?.[0]
-                            setProfileImageFile(file || null)
-                            if (file) {
-                              const localUrl = URL.createObjectURL(file)
-                              setProfileImagePreview(localUrl)
+                            const picked = e.target.files?.[0]
+                            // Reset so picking the same file again still opens the cropper.
+                            e.target.value = ""
+                            if (!picked) {
+                              setProfileImageFile(null)
+                              return
                             }
+                            cropImages([picked], {
+                              kind: "restaurantLogo",
+                              title: "Crop restaurant logo",
+                              onDone: ([file]) => {
+                                setProfileImageFile(file)
+                                setProfileImagePreview(URL.createObjectURL(file))
+                              },
+                            })
                           }}
                           className="block w-full text-sm text-slate-700 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
                         />

@@ -11,6 +11,7 @@ import {
   CardTitle,
 } from "@food/components/ui/card";
 import { toast } from "sonner";
+import { useImageCropQueue } from "@food/components/admin/useImageCropQueue";
 import { User, Mail, Phone, Save, Loader2, Upload, X, Pencil, Eye, EyeOff } from "lucide-react";
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
@@ -39,6 +40,8 @@ export default function AdminProfile() {
   const [selectedFile, setSelectedFile] = useState(null);
   const [imagePreview, setImagePreview] = useState(null);
   const fileInputRef = useRef(null);
+  // The profile photo shows as a round avatar: cropped square before upload.
+  const { cropImages, cropDialog } = useImageCropQueue();
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -119,16 +122,22 @@ export default function AdminProfile() {
   };
 
   const handleFileSelect = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const picked = e.target.files?.[0];
+    // Reset so picking the same file again still opens the cropper.
+    e.target.value = "";
+    if (!picked) return;
 
     // Validate file type
     const allowedTypes = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
-    if (!allowedTypes.includes(file.type)) {
+    if (!allowedTypes.includes(picked.type)) {
       toast.error("Invalid file type. Please upload PNG, JPG, JPEG, or WEBP.");
       return;
     }
 
+    cropImages([picked], { kind: "avatar", title: "Crop profile photo", onDone: ([file]) => applyProfileImage(file) });
+  };
+
+  const applyProfileImage = (file) => {
     // Validate file size (max 5MB)
     const maxSize = 5 * 1024 * 1024; // 5MB
     if (file.size > maxSize) {
@@ -373,6 +382,7 @@ export default function AdminProfile() {
 
   return (
     <div className="p-6 space-y-6">
+      {cropDialog}
       <div>
         <h1 className="text-3xl font-bold text-neutral-900">Profile</h1>
         <p className="text-neutral-600 mt-1">Manage your admin profile information</p>

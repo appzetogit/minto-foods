@@ -23,6 +23,7 @@ import { toast } from "sonner"
 import { ImageSourcePicker } from "@food/components/ImageSourcePicker"
 import { isFlutterBridgeAvailable } from "@food/utils/imageUploadUtils"
 import { resolveMediaUrl } from "@food/utils/common"
+import { useImageCropQueue } from "@food/components/admin/useImageCropQueue"
 
 const debugLog = (...args) => {}
 const debugError = (...args) => {}
@@ -110,6 +111,18 @@ export default function OutletInfo() {
   const gstDocInputRef = useRef(null)
   const fssaiDocInputRef = useRef(null)
   const [activePicker, setActivePicker] = useState(null) // { type: string, ref: any, title: string, multiple: boolean, onFileSelect?: fn, description?: string, fileNamePrefix?: string }
+  // Logo cropped square (round badge in the app); cover photos (sent as
+  // menuImages, the slides of the app's restaurant card) cropped 16:9.
+  const { cropImages, cropDialog } = useImageCropQueue()
+  const cropProfileImage = (file) => {
+    if (!file) return
+    cropImages([file], { kind: "restaurantLogo", title: "Crop outlet logo", onDone: ([cropped]) => handleProfileImageReplace(cropped) })
+  }
+  const cropCoverImages = (files) => {
+    const list = (Array.isArray(files) ? files : [files]).filter(Boolean)
+    if (!list.length) return
+    cropImages(list, { kind: "restaurantCover", title: "Crop cover image (16:9)", onDone: handleCoverImageAdd })
+  }
   const bankQrInputRef = useRef(null)
   const restaurantCacheRef = useRef({ data: null, fetchedAt: 0 })
   const restaurantPromiseRef = useRef(null)
@@ -1017,6 +1030,7 @@ export default function OutletInfo() {
 
   return (
     <>
+      {cropDialog}
       <div className="min-h-screen bg-white overflow-x-hidden pb-8 md:min-h-full md:h-full md:overflow-y-auto md:bg-slate-50 md:pb-10">
         {/* Header */}
         <div className="bg-white/95 backdrop-blur border-b border-gray-200 sticky top-0 z-50 md:border-slate-200">
@@ -1054,7 +1068,12 @@ export default function OutletInfo() {
             accept="image/*"
             multiple
             className="hidden"
-            onChange={(e) => handleCoverImageAdd(Array.from(e.target.files || []))}
+            onChange={(e) => {
+              const files = Array.from(e.target.files || [])
+              // Reset so picking the same file again still opens the cropper.
+              e.target.value = ""
+              cropCoverImages(files)
+            }}
           />
           
           <input
@@ -1062,7 +1081,11 @@ export default function OutletInfo() {
             type="file"
             accept="image/*"
             className="hidden"
-            onChange={(e) => handleProfileImageReplace(e.target.files?.[0])}
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ""
+              cropProfileImage(file)
+            }}
           />
 
           <div className="absolute right-4 bottom-4 z-20 flex items-center gap-2">
@@ -1783,9 +1806,9 @@ export default function OutletInfo() {
           if (activePicker?.onFileSelect) {
             activePicker.onFileSelect(file)
           } else if (activePicker?.type === 'profile') {
-            handleProfileImageReplace(file)
+            cropProfileImage(file)
           } else {
-            handleCoverImageAdd(file)
+            cropCoverImages(file)
           }
         }}
         title={activePicker?.title}

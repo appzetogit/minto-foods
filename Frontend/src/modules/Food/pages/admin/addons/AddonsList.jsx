@@ -5,6 +5,7 @@ import { Switch } from "@food/components/ui/switch"
 import { adminAPI, uploadAPI } from "@food/api"
 import { toast } from "sonner"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@food/components/ui/dialog"
+import { useImageCropQueue } from "@food/components/admin/useImageCropQueue"
 
 const debugError = (...args) => {}
 
@@ -45,6 +46,8 @@ export default function AddonsList() {
   const [editForm, setEditForm] = useState({ name: "", price: "", description: "", isAvailable: true })
   const [editImagePreview, setEditImagePreview] = useState("")
   const [editImageFile, setEditImageFile] = useState(null)
+  // Add-on images are cropped square, as the cart shows them.
+  const { cropImages, cropDialog } = useImageCropQueue()
   // Bumped after a create so the list below refetches.
   const [refreshKey, setRefreshKey] = useState(0)
 
@@ -278,6 +281,7 @@ export default function AddonsList() {
 
   return (
     <div className="p-4 lg:p-6 bg-slate-50 min-h-screen space-y-6">
+      {cropDialog}
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
@@ -592,11 +596,19 @@ export default function AddonsList() {
                   type="file"
                   accept="image/*"
                   onChange={(e) => {
-                    const file = e.target.files?.[0]
-                    if (!file) return
-                    const preview = URL.createObjectURL(file)
-                    setEditImageFile(file)
-                    setEditImagePreview(preview)
+                    const picked = e.target.files?.[0]
+                    // Reset so picking the same file again still opens the cropper.
+                    e.target.value = ""
+                    if (!picked) return
+                    cropImages([picked], {
+                      kind: "addon",
+                      title: "Crop add-on image",
+                      onDone: ([file]) => {
+                        const preview = URL.createObjectURL(file)
+                        setEditImageFile(file)
+                        setEditImagePreview(preview)
+                      },
+                    })
                   }}
                   className="text-sm"
                 />

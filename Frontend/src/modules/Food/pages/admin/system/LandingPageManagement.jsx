@@ -9,12 +9,18 @@ import { Button } from "@food/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@food/components/ui/dialog"
 import { Checkbox } from "@food/components/ui/checkbox"
 import { resolveMediaUrl } from "../../../../../shared/utils/mediaUrl.js"
+import { useImageCropQueue } from "@food/components/admin/useImageCropQueue"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
 
 
 export default function LandingPageManagement() {
+  // Banners are cropped, one dialog at a time, to the shape customers see
+  // them in (see imageAspects.js) before the batch is uploaded.
+  const { cropImages, cropDialog } = useImageCropQueue()
+  // Clears a file input (not a drop) so the same file can be picked again.
+  const clearPicker = (e) => { if (e?.target) e.target.value = '' }
   // Explore More is the only tab now; defaulting to a removed one opened the
   // page on a tab whose body no longer renders, i.e. blank.
   const [activeTab, setActiveTab] = useState('explore-more')
@@ -248,7 +254,8 @@ export default function LandingPageManagement() {
       setError('You can upload a maximum of 5 images at once')
       return
     }
-    uploadTopBanners(files)
+    clearPicker(e)
+    cropImages(files, { kind: 'topBanner', title: 'Crop top banner', onDone: uploadTopBanners })
   }
 
   const uploadTopBanners = async (files) => {
@@ -417,7 +424,8 @@ export default function LandingPageManagement() {
       )
       return
     }
-    uploadBanners(files)
+    clearPicker(e)
+    cropImages(files, { kind: 'heroBanner', title: 'Crop hero banner', onDone: uploadBanners })
   }
 
   const uploadBanners = async (files) => {
@@ -1028,7 +1036,8 @@ export default function LandingPageManagement() {
       setError('You can upload a maximum of 5 images at once')
       return
     }
-    uploadUnder250Banners(files)
+    clearPicker(e)
+    cropImages(files, { kind: 'under250Banner', title: 'Crop banner (16:9)', onDone: uploadUnder250Banners })
   }
 
   const uploadUnder250Banners = async (files) => {
@@ -1154,7 +1163,8 @@ export default function LandingPageManagement() {
       setError('You can upload a maximum of 5 images at once')
       return
     }
-    uploadDiningBanners(files)
+    clearPicker(e)
+    cropImages(files, { kind: 'diningBanner', title: 'Crop dining banner (16:9)', onDone: uploadDiningBanners })
   }
 
   const uploadDiningBanners = async (files) => {
@@ -1532,6 +1542,7 @@ export default function LandingPageManagement() {
 
   return (
     <div className="p-4 lg:p-6 bg-slate-50 min-h-screen">
+      {cropDialog}
       <div className="max-w-7xl mx-auto">
         {/* Page Title */}
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-6">

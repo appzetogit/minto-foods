@@ -17,6 +17,7 @@ import { adminAPI, uploadAPI } from "@food/api"
 import { API_BASE_URL } from "@food/api/config"
 import { toast } from "sonner"
 import { canCurrentAdminAction } from "@food/utils/adminRbac"
+import { useImageCropQueue } from "@food/components/admin/useImageCropQueue"
 
 const defaultFormData = {
   name: "",
@@ -66,6 +67,8 @@ export default function Category() {
   const [imagePreview, setImagePreview] = useState(null)
   const [uploadingImage, setUploadingImage] = useState(false)
   const fileInputRef = useRef(null)
+  // Category images are cropped square, as the app's round category chips show them.
+  const { cropImages, cropDialog } = useImageCropQueue()
   const ensureActionAccess = (action) => {
     if (canCurrentAdminAction(action)) return true
     toast.error("Insufficient permissions for this action")
@@ -196,14 +199,20 @@ export default function Category() {
   }
 
   const handleImageSelect = (event) => {
-    const file = event.target.files?.[0]
-    if (!file) return
+    const picked = event.target.files?.[0]
+    // Reset so picking the same file again still opens the cropper.
+    event.target.value = ""
+    if (!picked) return
 
     const allowedTypes = ["image/png", "image/jpeg", "image/jpg", "image/webp"]
-    if (!allowedTypes.includes(file.type)) {
+    if (!allowedTypes.includes(picked.type)) {
       toast.error("Invalid file type. Please upload PNG, JPG, JPEG, or WEBP.")
       return
     }
+    cropImages([picked], { kind: "category", title: "Crop category image", onDone: ([file]) => applyCategoryImage(file) })
+  }
+
+  const applyCategoryImage = (file) => {
     if (file.size > 5 * 1024 * 1024) {
       toast.error("File size exceeds 5MB limit.")
       return
@@ -392,6 +401,7 @@ export default function Category() {
 
   return (
     <div className="min-h-screen bg-slate-50 p-4 lg:p-6">
+      {cropDialog}
       <div className="mb-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>

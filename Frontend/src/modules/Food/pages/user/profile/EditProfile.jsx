@@ -27,6 +27,7 @@ import useAppBackNavigation from "@food/hooks/useAppBackNavigation"
 import { ImageSourcePicker } from "@food/components/ImageSourcePicker"
 import { isFlutterBridgeAvailable } from "@food/utils/imageUploadUtils"
 import { resolveMediaUrl } from "@food/utils/common"
+import { useImageCropQueue } from "@food/components/admin/useImageCropQueue"
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider'
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs'
 import { DatePicker } from '@mui/x-date-pickers/DatePicker'
@@ -138,6 +139,8 @@ export default function EditProfile() {
     dateOfBirth: "",
   })
   const fileInputRef = useRef(null)
+  // The photo shows as a round avatar: cropped square before it is uploaded.
+  const { cropImages, cropDialog } = useImageCropQueue()
   const hydratedFromDraftRef = useRef(Boolean(draftProfile))
 
   // Update form data when profile changes
@@ -295,7 +298,16 @@ export default function EditProfile() {
     }))
   }
 
-  const processProfileImageFile = async (file) => {
+  const processProfileImageFile = (picked) => {
+    if (!picked) return
+    if (!String(picked.type || "").startsWith("image/")) {
+      toast.error("Please select a valid image file")
+      return
+    }
+    cropImages([picked], { kind: "avatar", title: "Crop profile photo", onDone: ([file]) => uploadProfileImageFile(file) })
+  }
+
+  const uploadProfileImageFile = async (file) => {
     if (!file) return
 
     // Validate file type
@@ -506,6 +518,7 @@ export default function EditProfile() {
 
   return (
     <div className="min-h-screen bg-[#f5f5f5] dark:bg-[#0a0a0a]">
+      {cropDialog}
       {/* Header */}
       <div className="bg-white dark:bg-[#1a1a1a] sticky top-0 z-10 border-b border-gray-100 dark:border-gray-800">
         <div className="max-w-7xl mx-auto flex items-center gap-3 px-4 sm:px-6 md:px-8 lg:px-10 xl:px-12 py-4 md:py-5 lg:py-6">

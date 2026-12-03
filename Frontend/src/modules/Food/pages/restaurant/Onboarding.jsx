@@ -25,6 +25,7 @@ import { getGoogleMapsApiKey } from "@food/utils/googleMapsApiKey"
 import { clearModuleAuth } from "@food/utils/auth"
 import { logoutRestaurantSession } from "@food/utils/restaurantLogout"
 import { ImageSourcePicker } from "@food/components/ImageSourcePicker"
+import { useImageCropQueue } from "@food/components/admin/useImageCropQueue"
 import { resolveMediaUrl } from "@food/utils/common"
 import { initRazorpayPayment } from "@food/utils/razorpay"
 import { getCompanyNameAsync, loadBusinessSettings, getModuleLogoUrl } from "@food/utils/businessSettings"
@@ -557,6 +558,7 @@ export default function RestaurantOnboarding() {
 }
 
 function RestaurantOnboardingForm() {
+  const { cropImages, cropDialog } = useImageCropQueue()
   const companyName = useCompanyName()
   const [logoUrl, setLogoUrl] = useState(() => getModuleLogoUrl("restaurant"))
   const navigate = useNavigate()
@@ -879,7 +881,19 @@ function RestaurantOnboardingForm() {
     setSourcePicker((prev) => ({ ...prev, isOpen: false }))
   }
 
+  // Pictures customers see are cropped first: menu images 16:9 (the slides of
+  // the app's restaurant card), the logo square (its round badge).
   const handleMenuImagesSelected = (files = []) => {
+    if (!files.length) return
+    cropImages(files, { kind: "restaurantCover", title: "Crop menu image (16:9)", onDone: addMenuImages })
+  }
+
+  const handleProfileImageSelected = (file) => {
+    if (!file) return
+    cropImages([file], { kind: "restaurantLogo", title: "Crop restaurant logo", onDone: ([cropped]) => setProfileImage(cropped) })
+  }
+
+  const addMenuImages = (files = []) => {
     if (!files.length) return
     const currentCount = (step2.menuImages || []).length
     const nextMenuImages = [...(step2.menuImages || []), ...files]
@@ -895,7 +909,7 @@ function RestaurantOnboardingForm() {
     })
   }
 
-  const handleProfileImageSelected = (file) => {
+  const setProfileImage = (file) => {
     if (!file) return
     setStep2((prev) => ({
       ...prev,
@@ -3435,6 +3449,7 @@ function RestaurantOnboardingForm() {
 
   return (
     <LocalizationProvider dateAdapter={AdapterDateFns}>
+      {cropDialog}
       {registrationProcessing && (
         <div className="fixed inset-0 z-[1000] flex flex-col items-center justify-center bg-black/60 backdrop-blur-sm px-6 text-center">
           <div className="bg-white p-8 rounded-2xl shadow-2xl flex flex-col items-center gap-4 max-w-sm">

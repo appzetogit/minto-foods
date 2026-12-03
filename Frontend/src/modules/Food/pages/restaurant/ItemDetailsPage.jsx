@@ -22,6 +22,7 @@ import api from "@food/api"
 import { restaurantAPI, uploadAPI } from "@food/api"
 import { toast } from "sonner"
 import { ImageSourcePicker } from "@food/components/ImageSourcePicker"
+import { useImageCropQueue } from "@food/components/admin/useImageCropQueue"
 import { isFlutterBridgeAvailable } from "@food/utils/imageUploadUtils"
 import { getFoodVariants } from "@food/utils/foodVariants"
 const debugLog = (...args) => {}
@@ -87,6 +88,8 @@ export default function ItemDetailsPage() {
   const [selectedTags, setSelectedTags] = useState([])
   const [images, setImages] = useState([])
   const [imageFiles, setImageFiles] = useState(new Map()) // Track File objects by preview URL
+  // Dish photos are cropped square, as the app's menu shows them, before they are added.
+  const { cropImages, cropDialog } = useImageCropQueue()
   const [uploadingImages, setUploadingImages] = useState(false)
   // The dish video: {url} when saved, {file, previewUrl} when newly picked.
   const [itemVideo, setItemVideo] = useState(null)
@@ -380,6 +383,23 @@ export default function ItemDetailsPage() {
   ]
 
   const MAX_ITEM_IMAGES = 6
+
+  /// Crops each picked photo (one dialog at a time), then adds them all.
+  const pickItemImages = (files) => {
+    let incoming = (Array.isArray(files) ? files : [files]).filter(Boolean)
+    if (fileInputRef.current) fileInputRef.current.value = ""
+    if (incoming.length === 0) return
+    const room = MAX_ITEM_IMAGES - images.length
+    if (room <= 0) {
+      toast.error(`You can add up to ${MAX_ITEM_IMAGES} images per item`)
+      return
+    }
+    if (incoming.length > room) {
+      toast.error(`Only ${room} more image${room === 1 ? "" : "s"} can be added`)
+      incoming = incoming.slice(0, room)
+    }
+    cropImages(incoming, { kind: "dish", title: "Crop dish photo", onDone: handleImageAdd })
+  }
 
   /// Appends to the gallery instead of replacing it.
   ///
@@ -831,6 +851,7 @@ export default function ItemDetailsPage() {
 
   return (
     <div className="h-screen bg-white flex flex-col overflow-hidden md:h-full md:bg-slate-50">
+      {cropDialog}
       <style>{`
         [data-slot="switch"][data-state="checked"] {
           background-color: #16a34a !important;
@@ -1000,7 +1021,7 @@ export default function ItemDetailsPage() {
               type="file"
               accept="image/*"
               multiple
-              onChange={(e) => handleImageAdd(Array.from(e.target.files || []))}
+              onChange={(e) => pickItemImages(Array.from(e.target.files || []))}
               className="hidden"
             />
             <button
@@ -1651,7 +1672,7 @@ export default function ItemDetailsPage() {
       <ImageSourcePicker
         isOpen={isPhotoPickerOpen}
         onClose={() => setIsPhotoPickerOpen(false)}
-        onFileSelect={handleImageAdd}
+        onFileSelect={pickItemImages}
         title="Item Image"
         description="Choose how to upload your item image"
         fileNamePrefix="item-photo"

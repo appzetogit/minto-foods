@@ -8,6 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@food/components/ui/pop
 import { getFoodDisplayOtherPrice, getFoodDisplayPrice, getFoodVariants } from "@food/utils/foodVariants"
 import { canCurrentAdminAction } from "@food/utils/adminRbac"
 import ImageCropDialog from "@food/components/admin/ImageCropDialog"
+import { IMAGE_ASPECTS, IMAGE_OUTPUT_WIDTHS } from "@food/components/admin/imageAspects"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -889,9 +890,9 @@ export default function FoodsList() {
     <div className="p-4 lg:p-6 bg-slate-50 min-h-screen">
       <ImageCropDialog
         file={cropQueue[0] || null}
-        aspect={1}
+        aspect={IMAGE_ASPECTS.dish}
         title={cropQueue.length > 1 ? `Crop dish photo (${cropQueue.length} left)` : "Crop dish photo"}
-        outputWidth={1000}
+        outputWidth={IMAGE_OUTPUT_WIDTHS.dish}
         onDone={(file) => {
           addImageFiles([file])
           setCropQueue((q) => q.slice(1))

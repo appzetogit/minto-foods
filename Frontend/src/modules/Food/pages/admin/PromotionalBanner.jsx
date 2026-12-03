@@ -3,9 +3,10 @@ import { Edit, Upload, Info, Trash2, Plus, Calendar, Link as LinkIcon, Save, X, 
 import api from "@food/api"
 import { resolveMediaUrl } from "../../../../shared/utils/mediaUrl.js"
 import ImageCropDialog from "@food/components/admin/ImageCropDialog"
+import { IMAGE_ASPECTS, IMAGE_OUTPUT_WIDTHS } from "@food/components/admin/imageAspects"
 
 /** The app shows promotional banners at 5:3 (promo_banner_carousel.dart). */
-const BANNER_ASPECT = 5 / 3
+const BANNER_ASPECT = IMAGE_ASPECTS.promoBanner
 
 const debugError = (...args) => {}
 
@@ -263,7 +264,7 @@ export default function PromotionalBanner() {
         file={cropFile}
         aspect={BANNER_ASPECT}
         title="Crop banner"
-        outputWidth={1200}
+        outputWidth={IMAGE_OUTPUT_WIDTHS.promoBanner}
         onDone={handleCropped}
         onCancel={() => setCropFile(null)}
       />

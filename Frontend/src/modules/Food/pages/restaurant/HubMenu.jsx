@@ -29,6 +29,7 @@ import { useNavigate } from "react-router-dom"
 import { restaurantAPI, uploadAPI } from "@food/api"
 import AddonFields, { addonFieldsPayload, emptyAddonFields } from "@food/components/shared/AddonFields"
 import { isFlutterBridgeAvailable, openGallery } from "@food/utils/imageUploadUtils"
+import { useImageCropQueue } from "@food/components/admin/useImageCropQueue"
 import { toast } from "sonner"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
@@ -113,6 +114,8 @@ const markMenuItemAvailable = (sections, itemId) =>
 
 export default function HubMenu() {
   const navigate = useNavigate()
+  // Add-on images are cropped square before upload.
+  const { cropImages, cropDialog } = useImageCropQueue()
   const [loadingMenu, setLoadingMenu] = useState(true)
   const [activeTab, setActiveTab] = useState(() => {
     try {
@@ -535,6 +538,10 @@ export default function HubMenu() {
     }
   }, [activeTab])
 
+  // Add-on images are cropped square (one dialog at a time) before they are added.
+  const cropAddonImages = (files = []) =>
+    cropImages(files, { kind: "addon", title: "Crop add-on image", onDone: handleAddonImageFilesAdd })
+
   // Handle add-on image add
   const handleAddonImageFilesAdd = (files = []) => {
     const allowedTypes = ["image/png", "image/jpeg", "image/jpg", "image/webp", "image/heic", "image/heif"]
@@ -572,13 +579,14 @@ export default function HubMenu() {
 
   const handleAddonImageAdd = (e) => {
     const files = Array.from(e.target.files || [])
-    handleAddonImageFilesAdd(files)
+    if (addonFileInputRef.current) addonFileInputRef.current.value = ""
+    cropAddonImages(files)
   }
 
   const handleAddonGalleryPick = async () => {
     if (isFlutterBridgeAvailable()) {
       await openGallery({
-        onSelectFile: (file) => handleAddonImageFilesAdd(file ? [file] : []),
+        onSelectFile: (file) => cropAddonImages(file ? [file] : []),
         fileNamePrefix: "restaurant-addon-image",
       })
       return
@@ -1226,6 +1234,7 @@ export default function HubMenu() {
 
   return (
     <div className="h-screen bg-gray-50 flex flex-col overflow-hidden">
+      {cropDialog}
       {/* Header */}
       <div className="sticky top-0 z-40 bg-white ">
         <div className="">

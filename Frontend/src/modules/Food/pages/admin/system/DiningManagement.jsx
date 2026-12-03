@@ -6,6 +6,7 @@ import { Input } from "@food/components/ui/input"
 import { Label } from "@food/components/ui/label"
 import { Button } from "@food/components/ui/button"
 import { resolveMediaUrl } from "../../../../../shared/utils/mediaUrl.js"
+import { useImageCropQueue } from "@food/components/admin/useImageCropQueue"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -34,6 +35,8 @@ export default function DiningManagement() {
     const [bannerPercentageOff, setBannerPercentageOff] = useState("")
     const [bannerTagline, setBannerTagline] = useState("")
     const bannerFileInputRef = useRef(null)
+    // The dining page banner is cropped to the web Dining page hero's shape.
+    const { cropImages, cropDialog } = useImageCropQueue()
 
     // Common
     const [error, setError] = useState(null)
@@ -205,6 +208,7 @@ export default function DiningManagement() {
 
     return (
         <div className="p-4 lg:p-6 bg-slate-50 min-h-screen">
+            {cropDialog}
             <div className="max-w-7xl mx-auto">
                 {/* Header */}
                 <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-6">
@@ -322,12 +326,19 @@ export default function DiningManagement() {
                                             type="file"
                                             ref={bannerFileInputRef}
                                             onChange={e => {
-                                                setBannerFile(e.target.files[0] || null)
+                                                const file = e.target.files[0] || null
+                                                // Reset so picking the same file again still opens the cropper.
+                                                e.target.value = ""
+                                                if (file) cropImages([file], { kind: "diningBanner", title: "Crop dining banner (16:9)", onDone: ([cropped]) => setBannerFile(cropped) })
+                                                else setBannerFile(null)
                                                 setError(null)
                                             }}
                                             accept="image/*"
                                             className="mt-1"
                                         />
+                                        {bannerFile && (
+                                            <p className="text-xs text-slate-500 mt-1">Selected (cropped): {bannerFile.name}</p>
+                                        )}
                                     </div>
                                     <div>
                                         <Label>Promo Text</Label>

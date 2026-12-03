@@ -6,6 +6,7 @@ import { diningAPI, restaurantAPI } from "@food/api"
 import Loader from "@food/components/Loader"
 import { Badge } from "@food/components/ui/badge"
 import { toast } from "sonner"
+import { useImageCropQueue } from "@food/components/admin/useImageCropQueue"
 const debugError = (...args) => { }
 
 const getRestaurantFromResponse = (response) =>
@@ -71,6 +72,7 @@ const getBookerPhone = (booking) =>
 
 
 export default function DiningReservations() {
+    const { cropImages, cropDialog } = useImageCropQueue()
     const navigate = useNavigate()
     const [bookings, setBookings] = useState([])
     const [loading, setLoading] = useState(true)
@@ -135,8 +137,22 @@ export default function DiningReservations() {
         fetchAll()
     }, [])
 
-    const handleRestaurantPhotoUpload = async (event) => {
+    // Restaurant photos are the app's cover (restaurant header, card) and menu
+    // photos the slides of its restaurant card: both cropped 16:9 first.
+    const handleRestaurantPhotoUpload = (event) => {
         const files = Array.from(event.target.files || [])
+        // Reset so picking the same file again still opens the cropper.
+        event.target.value = ""
+        cropImages(files, { kind: "restaurantCover", title: "Crop restaurant photo (16:9)", onDone: uploadRestaurantPhotos })
+    }
+
+    const handleMenuPhotosUpload = (event) => {
+        const files = Array.from(event.target.files || [])
+        event.target.value = ""
+        cropImages(files, { kind: "restaurantCover", title: "Crop menu photo (16:9)", onDone: uploadMenuPhotos })
+    }
+
+    const uploadRestaurantPhotos = async (files) => {
         if (files.length === 0) return
 
         setUploadError("")
@@ -154,12 +170,10 @@ export default function DiningReservations() {
             setUploadError(error?.response?.data?.message || "Failed to upload restaurant photos.")
         } finally {
             setUploadingRestaurantPhoto(false)
-            event.target.value = ""
         }
     }
 
-    const handleMenuPhotosUpload = async (event) => {
-        const files = Array.from(event.target.files || [])
+    const uploadMenuPhotos = async (files) => {
         if (files.length === 0) return
 
         setUploadError("")
@@ -176,7 +190,6 @@ export default function DiningReservations() {
             setUploadError(error?.response?.data?.message || "Failed to upload menu photos.")
         } finally {
             setUploadingMenuPhotos(false)
-            event.target.value = ""
         }
     }
 
@@ -366,6 +379,7 @@ export default function DiningReservations() {
 
     return (
         <div className="min-h-screen bg-slate-50 pb-20">
+            {cropDialog}
             {/* Header */}
             <div className="bg-white/80 backdrop-blur-xl sticky top-0 z-30 border-b border-slate-100">
                 <div className="max-w-7xl mx-auto px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">

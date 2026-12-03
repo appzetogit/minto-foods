@@ -10,6 +10,7 @@ import RestaurantVideos from "@food/components/admin/restaurant/RestaurantVideos
 import RestaurantOpeningHours from "@food/components/admin/restaurant/RestaurantOpeningHours"
 import RestaurantBusinessEditor from "@food/components/admin/restaurant/RestaurantBusinessEditor"
 import CuisinePicker from "@food/components/admin/restaurant/CuisinePicker"
+import { useImageCropQueue } from "@food/components/admin/useImageCropQueue"
 import { HighlightBadgeSelect } from "@food/components/admin/restaurant/HighlightBadges"
 import LocationPinMap from "@food/components/admin/restaurant/LocationPinMap"
 import { PlaceAutocomplete } from "@food/utils/placesNew"
@@ -162,6 +163,8 @@ async function loadGooglePlaces() {
 export default function EditRestaurant() {
   const { id } = useParams()
   const navigate = useNavigate()
+  // The cover is cropped to the shape the app's restaurant header and card show.
+  const { cropImages, cropDialog } = useImageCropQueue()
 
   const [loading, setLoading] = useState(true)
   const [savingDetails, setSavingDetails] = useState(false)
@@ -539,6 +542,7 @@ export default function EditRestaurant() {
 
   return (
     <div className="p-4 lg:p-6 bg-slate-50 min-h-screen">
+      {cropDialog}
       <div className="max-w-5xl mx-auto">
         <div className="flex items-center justify-between gap-4 mb-6">
           <div className="flex items-center gap-3">
@@ -761,7 +765,14 @@ export default function EditRestaurant() {
                       className="hidden"
                       disabled={Boolean(uploadingMedia)}
                       onChange={(e) => {
-                        handleCoverUpload(e.target.files?.[0])
+                        const file = e.target.files?.[0]
+                        if (file) {
+                          cropImages([file], {
+                            kind: "restaurantCover",
+                            title: "Crop cover image (16:9)",
+                            onDone: ([cropped]) => handleCoverUpload(cropped),
+                          })
+                        }
                         e.target.value = ""
                       }}
                     />
