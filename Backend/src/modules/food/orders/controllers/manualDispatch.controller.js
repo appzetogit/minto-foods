@@ -25,8 +25,11 @@ export const getDispatchSettings = wrap(async (req, res) => ok(res, await listZo
 export const updateGlobalDispatch = wrap(async (req, res) => {
     if (req.adminScope) throw new ForbiddenError('Only the super admin can change the platform-wide dispatch mode');
     const body = req.body || {};
-    if (!['auto', 'manual'].includes(body.dispatchMode)) throw new ValidationError('Choose automatic or manual');
-    await updateDispatchSettings(body.dispatchMode, req.user?.userId, body);
+    // The multi-order stop switch is sent on its own, without a mode: keep the
+    // current one rather than refusing it.
+    const mode = body.dispatchMode ?? (await listZoneDispatchModes()).dispatchMode;
+    if (!['auto', 'manual'].includes(mode)) throw new ValidationError('Choose automatic or manual');
+    await updateDispatchSettings(mode, req.user?.userId, body);
     ok(res, await listZoneDispatchModes(), 'Dispatch settings updated');
 });
 

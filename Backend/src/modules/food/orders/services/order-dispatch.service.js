@@ -15,6 +15,7 @@ import {
   TERMINAL_ORDER_STATUSES,
   haversineKm,
 } from './order.helpers.js';
+import { rankForDispatch, bestTripFit } from './multiOrderRules.js';
 
 /** Drops this close together count as the same way (peak-time batching). */
 export const BATCH_SAME_ROUTE_KM = 2.5;
@@ -56,6 +57,98 @@ export function rankRidersForBatching(partners, activeByRider, order) {
   });
   ranked.sort((a, b) => a.tier - b.tier || a.i - b.i);
   return ranked.map(({ partner, tier, reason }) => ({ partner, tier, reason }));
+}
+
+/**
+ * Each rider's ongoing trips, in the shape multiOrderRules.js reads: pickup
+ * (the restaurant), drop, where they head from now (the pickup until they
+ * collect it, their last position after), customer and when it was ordered.
+ */
+export async function loadRiderTrips(partnerIds) {
+  const ids = [...new Set((partnerIds || []).map(String))];
+  if (!ids.length) return new Map();
+  const [rows, riders] = await Promise.all([
+    prisma.foodOrder.findMany({
+      where: {
+        dispatchStatus: 'accepted',
+        dispatchDeliveryPartnerId: { in: ids },
+        orderStatus: { notIn: TERMINAL_ORDER_STATUSES },
+      },
+      select: {
+        id: true, order_id: true, dispatchDeliveryPartnerId: true, restaurantId: true, orderStatus: true,
+        addrLat: true, addrLng: true, userId: true, createdAt: true,
+        restaurant: { select: { latitude: true, longitude: true, restaurantName: true } },
+      },
+    }),
+    prisma.foodDeliveryPartner.findMany({ where: { id: { in: ids } }, select: { id: true, lastLat: true, lastLng: true } }),
+  ]);
+  const at = new Map(riders.map((r) => [r.id, r.lastLat != null && r.lastLng != null ? { lat: r.lastLat, lng: r.lastLng } : null]));
+  const pickedUp = new Set(['picked_up', 'reached_drop']);
+  const map = new Map();
+  for (const row of rows) {
+    const key = String(row.dispatchDeliveryPartnerId);
+    const pickup = { lat: row.restaurant?.latitude, lng: row.restaurant?.longitude };
+    const isPickedUp = pickedUp.has(row.orderStatus);
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push({
+      orderId: row.id,
+      displayId: row.order_id || row.id,
+      pickup,
+      drop: { lat: row.addrLat, lng: row.addrLng },
+      start: isPickedUp ? at.get(key) || pickup : pickup,
+      pickedUp: isPickedUp,
+      restaurantId: row.restaurantId,
+      restaurantName: row.restaurant?.restaurantName || '',
+      userId: row.userId,
+      createdAt: row.createdAt,
+    });
+  }
+  return map;
+}
+
+/** Road distances already looked up, by rider position and restaurant, for a few minutes. */
+const roadKmCache = new Map();
+const ROAD_KM_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * Road distance from free riders near the restaurant to it, for the free-rider
+ * radius ("4 km by road"). Only the nearest few inside the radius as the crow
+ * flies are looked up -- one beyond it cannot be inside it by road -- and a
+ * failed lookup falls back to straight-line x ROAD_FACTOR in the rules.
+ */
+async function addRoadKmToFreeRiders(partners, tripsByRider, restaurant, radiusKm, maxLookups = 5) {
+  const rLat = Number(restaurant?.latitude);
+  const rLng = Number(restaurant?.longitude);
+  if (!Number.isFinite(rLat) || !Number.isFinite(rLng)) return;
+  const nearFree = partners
+    .filter((p) => !(tripsByRider.get(String(p.partnerId)) || []).length && Number(p.distanceKm) <= radiusKm)
+    .slice(0, maxLookups);
+  if (!nearFree.length) return;
+  const positions = await prisma.foodDeliveryPartner.findMany({
+    where: { id: { in: nearFree.map((p) => String(p.partnerId)) } },
+    select: { id: true, lastLat: true, lastLng: true },
+  });
+  const posById = new Map(positions.map((p) => [p.id, p]));
+  await Promise.all(nearFree.map(async (p) => {
+    const pos = posById.get(String(p.partnerId));
+    if (pos?.lastLat == null || pos?.lastLng == null) return;
+    const key = `${Number(pos.lastLat).toFixed(3)},${Number(pos.lastLng).toFixed(3)}>${restaurant.id}`;
+    const hit = roadKmCache.get(key);
+    if (hit && Date.now() - hit.at < ROAD_KM_TTL_MS) {
+      p.roadKm = hit.km;
+      return;
+    }
+    try {
+      const { distanceKm } = await fetchDrivingRoute({ lat: pos.lastLat, lng: pos.lastLng }, { lat: rLat, lng: rLng });
+      if (Number.isFinite(Number(distanceKm))) {
+        p.roadKm = Number(distanceKm);
+        roadKmCache.set(key, { km: p.roadKm, at: Date.now() });
+      }
+    } catch {
+      // Straight-line x ROAD_FACTOR is used instead.
+    }
+  }));
+  if (roadKmCache.size > 2000) roadKmCache.clear();
 }
 
 /** Each rider's accepted, unfinished orders, for rankRidersForBatching. */
@@ -367,6 +460,10 @@ export async function getDispatchSettings() {
     maxActiveOrdersPerRider: Math.min(MAX_ORDERS_PER_RIDER_CAP, Math.max(1,
       Math.trunc(Number(row?.maxActiveOrdersPerRider)) || 1)),
     riderPayCancelAtRestaurant: row ? Number(row.riderPayCancelAtRestaurant) : 10,
+    // Multi-order rules (multiOrderRules.js).
+    multiOrderEnabled: row?.multiOrderEnabled !== false,
+    multiOrderVacantRadiusKm: Math.min(15, Math.max(0.5, Number(row?.multiOrderVacantRadiusKm) || 4)),
+    multiOrderSameCustomerMinutes: Math.min(120, Math.max(0, Math.trunc(Number(row?.multiOrderSameCustomerMinutes ?? 15)))),
   };
 }
 
@@ -411,6 +508,19 @@ export async function updateDispatchSettings(dispatchMode, adminId, extra = {}) 
   if (extra.riderPayCancelAtRestaurant !== undefined && Number.isFinite(cancelPay)) {
     if (cancelPay < 0 || cancelPay > 500) throw new ValidationError('Rider pay on a cancelled order must be ₹0 to ₹500');
     data.riderPayCancelAtRestaurant = Math.round(cancelPay * 100) / 100;
+  }
+  if (extra.multiOrderEnabled !== undefined) {
+    data.multiOrderEnabled = extra.multiOrderEnabled === true || extra.multiOrderEnabled === 'true';
+  }
+  const radius = Number(extra.multiOrderVacantRadiusKm);
+  if (extra.multiOrderVacantRadiusKm !== undefined && Number.isFinite(radius)) {
+    if (radius < 0.5 || radius > 15) throw new ValidationError('Free-rider radius must be 0.5 to 15 km');
+    data.multiOrderVacantRadiusKm = Math.round(radius * 10) / 10;
+  }
+  const sameMins = Number(extra.multiOrderSameCustomerMinutes);
+  if (extra.multiOrderSameCustomerMinutes !== undefined && Number.isFinite(sameMins)) {
+    if (sameMins < 0 || sameMins > 120) throw new ValidationError('Same-customer window must be 0 to 120 minutes');
+    data.multiOrderSameCustomerMinutes = Math.round(sameMins);
   }
   const before = await getDispatchSettings();
   await prisma.foodSettings.upsert({
@@ -603,10 +713,12 @@ export async function tryAutoAssign(orderId, options = {}) {
 
     const { partners } = await listNearbyOnlineDeliveryPartners(row.restaurant, { maxKm, limit: 25 });
     const candidateIds = partners.map((p) => String(p.partnerId));
-    // A rider on a trip still gets offers while under the admin's per-rider limit.
-    const { maxActiveOrdersPerRider } = await getDispatchSettings();
+    // A rider on a trip still gets offers while under the admin's per-rider
+    // limit -- unless the dispatchers have stopped multi-orders.
+    const dispatchSettings = await getDispatchSettings();
+    const orderCap = dispatchSettings.multiOrderEnabled ? dispatchSettings.maxActiveOrdersPerRider : 1;
     const [busy, holdingOffer] = await Promise.all([
-      getBusyDeliveryPartnerIds(candidateIds, maxActiveOrdersPerRider),
+      getBusyDeliveryPartnerIds(candidateIds, orderCap),
       getRidersHoldingAnOffer(id, windowMs, candidateIds),
     ]);
     // Riders at their cash ceiling are skipped for cash-collect orders only.
@@ -624,23 +736,38 @@ export async function tryAutoAssign(orderId, options = {}) {
       const key = String(p.partnerId);
       return !neverAgain.has(key) && !busy.has(key) && !holdingOffer.has(key) && !cashBlocked.has(key);
     });
-    // Peak-time batching: riders already going this way come first.
-    const ranked = maxActiveOrdersPerRider > 1
-      ? rankRidersForBatching(free, await activeOrdersByRider(free.map((p) => p.partnerId)), {
-          restaurantId: row.restaurantId,
-          dropLat: row.addrLat,
-          dropLng: row.addrLng,
-        })
-      : free.map((partner) => ({ partner, tier: 2, reason: '' }));
+    // Free riders near the restaurant first; multi-orders only in a shortage
+    // and only along the way (multiOrderRules.js).
+    const tripsByRider = await loadRiderTrips(free.map((p) => p.partnerId));
+    await addRoadKmToFreeRiders(free, tripsByRider, row.restaurant, dispatchSettings.multiOrderVacantRadiusKm);
+    const { ranked, shortage } = rankForDispatch(
+      free,
+      tripsByRider,
+      {
+        pickup: { lat: row.restaurant?.latitude, lng: row.restaurant?.longitude },
+        drop: { lat: row.addrLat, lng: row.addrLng },
+        restaurantId: row.restaurantId,
+        userId: row.userId,
+        createdAt: row.createdAt,
+      },
+      {
+        multiOrderEnabled: dispatchSettings.multiOrderEnabled && dispatchSettings.maxActiveOrdersPerRider > 1,
+        vacantRadiusKm: dispatchSettings.multiOrderVacantRadiusKm,
+        sameCustomerMinutes: dispatchSettings.multiOrderSameCustomerMinutes,
+      },
+      askedThisRound,
+    );
     const pick = ranked.find(({ partner }) => !askedThisRound.has(String(partner.partnerId)));
     const next = pick?.partner;
     const batchReason = pick?.reason || '';
-    if (batchReason) logger.info(`[Dispatch] ${id}: offering to ${next.partnerId} (${batchReason})`);
+    if (pick) {
+      logger.info(`[Dispatch] ${id}: offering to ${next.partnerId} (tier ${pick.tier}${shortage ? ', rider shortage' : ''}: ${pick.note})`);
+    }
 
     if (!next) {
       // Nobody left to ask this round. Look again in one window; if free riders
       // are around and all said no, that look starts the next round.
-      const roundOver = free.length > 0;
+      const roundOver = ranked.length > 0;
       logger.info(
         `tryAutoAssign: no rider to ask for ${id} in ${maxKm}km (round ${round}${roundOver ? ', everyone asked' : ''}).`,
       );
@@ -695,6 +822,8 @@ export async function tryAutoAssign(orderId, options = {}) {
         ...offerFields,
         pickupDistanceKm: next.distanceKm,
         batchReason,
+        // The same reason in words, for app builds that show it.
+        batchNote: pick?.note || '',
       });
     }
 
@@ -721,6 +850,8 @@ export async function tryAutoAssign(orderId, options = {}) {
           pickupDistanceKm: String(Number(next.distanceKm.toFixed(2))),
           // Why a rider already on a trip is offered this one, if they are.
           batchReason,
+          // The same reason in words, for app builds that show it.
+          batchNote: pick?.note || '',
         },
       });
     } catch (err) {

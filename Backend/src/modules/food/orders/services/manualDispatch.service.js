@@ -18,9 +18,9 @@ import {
   getDispatchSettings,
   orderCollectsCash,
   tryAutoAssign,
-  activeOrdersByRider,
-  rankRidersForBatching,
+  loadRiderTrips,
 } from './order-dispatch.service.js';
+import { bestTripFit } from './multiOrderRules.js';
 
 /**
  * Manual rider assignment.
@@ -394,13 +394,21 @@ export async function listEligibleRiders(orderId, { includeOffline = false, sear
   const cash = new Map(wallets.map((w) => [w.entityId, Number(w.cashInHand) || 0]));
   // Riders already going this way (same restaurant / nearby drop), as auto
   // dispatch prefers them.
+  // For each rider already carrying orders: does this one fit their trip, and
+  // a plain sentence for the dispatcher -- how far the restaurant is from their
+  // ongoing pickup, and where the drop lies against their ongoing drop.
   const busyIds = ids.filter((rid) => (activeCounts.get(rid) || 0) > 0);
+  const tripsByRider = await loadRiderTrips(busyIds);
+  const newOrder = {
+    pickup: { lat: row.restaurant?.latitude, lng: row.restaurant?.longitude },
+    drop: { lat: row.addrLat, lng: row.addrLng },
+    restaurantId: row.restaurantId,
+    userId: row.userId,
+    createdAt: row.createdAt,
+  };
+  const fits = new Map(busyIds.map((rid) => [rid, bestTripFit(tripsByRider.get(rid) || [], newOrder)]));
   const batchReasons = new Map(
-    rankRidersForBatching(
-      busyIds.map((partnerId) => ({ partnerId })),
-      await activeOrdersByRider(busyIds),
-      { restaurantId: row.restaurantId, dropLat: row.addrLat, dropLng: row.addrLng },
-    ).map((x) => [String(x.partner.partnerId), x.reason]),
+    [...fits].filter(([, f]) => f?.fit).map(([rid, f]) => [rid, f.pickupHow === 'same_restaurant' ? 'same_restaurant' : 'same_route']),
   );
   const today = new Map(todayCounts.map((c) => [c.dispatchDeliveryPartnerId, c._count._all]));
   const declined = new Set(
@@ -440,6 +448,10 @@ export async function listEligibleRiders(orderId, { includeOffline = false, sear
       lastLocationAt: p.lastLocationAt,
       declinedThisOrder: declined.has(p.id),
       batchReason: batchReasons.get(p.id) || '',
+      // How this order sits against the rider's ongoing trip, in words.
+      batchNote: fits.get(p.id)?.note || '',
+      batchFits: Boolean(fits.get(p.id)?.fit),
+      onMultiOrder: (activeCounts.get(p.id) || 0) >= 2,
       currentlyAssigned: row.dispatchDeliveryPartnerId === p.id && row.dispatchStatus === 'assigned',
       assignable: reasons.length === 0,
       // Outside the zone is allowed only with an override and a reason.

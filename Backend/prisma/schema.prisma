@@ -1837,6 +1837,15 @@ model FoodSettings {
   /// How many accepted, unfinished orders one rider may carry at once (peak
   /// time batching). 1 = one trip at a time, the behaviour before this existed.
   maxActiveOrdersPerRider   Int @default(1)
+  /// Multi-orders on/off: the dispatchers' stop switch. Off, a rider is only
+  /// offered a new order when they carry none (multiOrderRules.js).
+  multiOrderEnabled         Boolean @default(true)
+  /// A free rider within this road distance of the restaurant is always asked
+  /// before anyone carrying an order.
+  multiOrderVacantRadiusKm  Float   @default(4)
+  /// The same customer's next order within this many minutes goes to the
+  /// rider holding their first one, if it lies along that rider's trip.
+  multiOrderSameCustomerMinutes Int @default(15)
   /// Rider pay for an order cancelled after they reached the restaurant.
   riderPayCancelAtRestaurant Decimal @default(10) @db.Decimal(14, 2)
   updatedByRole    String?
