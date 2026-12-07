@@ -71,7 +71,7 @@ test('a missing or nonsense threshold means no threshold', () => {
 test('a new customer is told why, not just refused', () => {
     // An unexplained missing payment method reads as a bug and gets abandoned.
     const message = codMessage('new-customer');
-    assert.match(message, /first delivered order/i);
+    assert.match(message, /unlocks after 1 delivered order/i);
     assert.notEqual(message, codMessage('zone-off'));
 });
 
@@ -156,7 +156,8 @@ test('an empty patch is refused, so a bad post cannot look like a save', () => {
 });
 
 test('the new-customer message counts the orders still needed', () => {
-    assert.match(codMessage('new-customer', { required: 1, delivered: 0 }), /after your first delivered order/);
-    assert.match(codMessage('new-customer', { required: 2, delivered: 0 }), /after 2 more delivered orders/);
-    assert.match(codMessage('new-customer', { required: 3, delivered: 2 }), /after 1 more delivered order\./);
+    assert.equal(codMessage('new-customer', { required: 1, delivered: 0 }),
+        'Cash on delivery unlocks after 1 delivered order in your area. You have 0, so 1 more to go. Please pay online this time.');
+    assert.match(codMessage('new-customer', { required: 2, delivered: 0 }), /after 2 delivered orders .* You have 0, so 2 more/);
+    assert.match(codMessage('new-customer', { required: 3, delivered: 2 }), /after 3 delivered orders .* You have 2, so 1 more/);
 });

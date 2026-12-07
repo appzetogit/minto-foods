@@ -143,11 +143,13 @@ export const parseZoneCodSettings = (body = {}) => {
 /** What the customer is told. Never the internal reason. */
 export const codMessage = (reason, { required = 1, delivered = 0 } = {}) => {
     if (reason === 'new-customer') {
-        const left = Math.max(1, Number(required) - Number(delivered));
-        const when = Number(delivered) === 0 && left === 1
-            ? 'after your first delivered order'
-            : `after ${left} more delivered order${left === 1 ? '' : 's'}`;
-        return `Cash on delivery becomes available ${when}. Please pay online this time.`;
+        // Both numbers, not just what is left: "1 more" alone read as if the
+        // zone's minimum were 1 when it was 3 and the customer had 2.
+        const need = Math.max(1, Number(required) || 1);
+        const done = Math.max(0, Number(delivered) || 0);
+        const orders = (n) => `${n} delivered order${n === 1 ? '' : 's'}`;
+        return `Cash on delivery unlocks after ${orders(need)} in your area. `
+            + `You have ${done}, so ${Math.max(1, need - done)} more to go. Please pay online this time.`;
     }
     if (reason === 'zone-off') {
         return 'Cash on delivery is not available in this area. Please pay online.';
