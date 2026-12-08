@@ -130,10 +130,12 @@ export const requestUserOtp = async (phone) => {
 };
 
 /**
- * Credits the referrer of `userDoc` once. Returns `{ applied, reason }`;
- * `reason` is set when nothing was paid. The FoodReferralLog row is written
- * first because (refereeId, role) is unique: it is the lock, so a second
- * concurrent attempt fails there and never pays a duplicate reward.
+ * Links `userDoc` to the friend whose code they entered. Nothing is paid here:
+ * the log row is written as `pending`, and both of them are paid when this
+ * customer's first order is delivered (creditUserReferralOnFirstDelivery) -
+ * as the invite says, "You & your friend get ₹400 on 1st successful order".
+ * Returns `{ applied, reason }`; `reason` is set when the code was refused.
+ * (refereeId, role) is unique, so a second attempt fails on the log row.
  */
 export const applyUserReferral = async (userDoc, rawCode) => {
   const raw = String(rawCode || "").trim();
@@ -178,31 +180,94 @@ export const applyUserReferral = async (userDoc, rawCode) => {
     return { applied: false, reason };
   }
 
-  const log = await prisma.foodReferralLog.create({
+  await prisma.foodReferralLog.create({
     data: {
       referrerId,
       refereeId: userDoc.id,
       role: "USER",
       rewardAmount: reward,
-      status: "credited",
+      status: "pending",
     },
   });
-  const [updated] = await Promise.all([
-    prisma.foodUser.update({
-      where: { id: userDoc.id },
-      data: { referredById: referrerId },
-    }),
-    prisma.foodUser.update({
-      where: { id: referrerId },
-      data: { referralCount: { increment: 1 } },
-    }),
-    creditReferralReward(referrerId, reward, {
-      role: "USER",
-      refereeId: userDoc.id,
-      referralLogId: log.id,
-    }),
-  ]);
-  return { applied: true, reward, userDoc: updated };
+  const updated = await prisma.foodUser.update({
+    where: { id: userDoc.id },
+    data: { referredById: referrerId },
+  });
+  return { applied: true, pending: true, reward, userDoc: updated };
+};
+
+/**
+ * Pays a pending customer referral when the referred customer's first order
+ * is delivered: the reward to the friend who shared the code AND to the new
+ * customer. Safe to call on every delivery: only a `pending` row is claimed,
+ * and the claim (pending -> credited) succeeds once. Never throws.
+ */
+export const creditUserReferralOnFirstDelivery = async (refereeUserId) => {
+  try {
+    const refereeId = String(refereeUserId || "");
+    if (!isId(refereeId)) return { credited: false, reason: "invalid_referee" };
+    const log = await prisma.foodReferralLog.findUnique({
+      where: { refereeId_role: { refereeId, role: "USER" } },
+    });
+    if (!log || log.status !== "pending") return { credited: false, reason: "nothing_pending" };
+
+    const [settingsDoc, referrer] = await Promise.all([
+      prisma.foodReferralSettings.findFirst({ where: { isActive: true }, orderBy: { createdAt: "desc" } }),
+      prisma.foodUser.findUnique({ where: { id: log.referrerId }, select: { id: true, referralCount: true } }),
+    ]);
+    const reward = Math.max(0, Number(log.rewardAmount) || 0);
+    const limit = Math.max(0, Number(settingsDoc?.referralLimitUser) || 0);
+    const refuse = !referrer
+      ? "referrer_not_found"
+      : !settingsDoc
+        ? "referral_disabled"
+        : reward <= 0
+          ? "reward_disabled"
+          : Number(referrer.referralCount || 0) >= limit
+            ? "limit_reached"
+            : "";
+
+    // The claim is the lock: of two deliveries racing, only one moves the row.
+    const { count } = await prisma.foodReferralLog.updateMany({
+      where: { id: log.id, status: "pending" },
+      data: refuse ? { status: "rejected", reason: refuse } : { status: "credited" },
+    });
+    if (!count || refuse) return { credited: false, reason: refuse || "already_decided" };
+
+    const meta = { role: "USER", refereeId, referralLogId: log.id };
+    await Promise.all([
+      prisma.foodUser.update({ where: { id: referrer.id }, data: { referralCount: { increment: 1 } } }),
+      creditReferralReward(referrer.id, reward, { ...meta, side: "referrer" }),
+      creditReferralReward(refereeId, reward, { ...meta, side: "referee" }),
+    ]);
+
+    try {
+      const { notifyOwnerSafely } = await import("../../modules/food/orders/services/order.helpers.js");
+      const referee = await prisma.foodUser.findUnique({ where: { id: refereeId }, select: { name: true } });
+      void notifyOwnerSafely(
+        { ownerType: "USER", ownerId: referrer.id },
+        {
+          title: "Referral reward earned! 🎉",
+          body: `${String(referee?.name || "Your friend").trim()} got their first order. ₹${reward} has been added to your wallet.`,
+          data: { type: "referral_reward", amount: String(reward) },
+        },
+      );
+      void notifyOwnerSafely(
+        { ownerType: "USER", ownerId: refereeId },
+        {
+          title: "Referral reward added! 🎉",
+          body: `₹${reward} is in your wallet for your first order with a friend's code.`,
+          data: { type: "referral_reward", amount: String(reward) },
+        },
+      );
+    } catch (e) {
+      logger?.warn?.(`Referral notify failed: ${e?.message || e}`);
+    }
+    return { credited: true, reward };
+  } catch (e) {
+    logger?.warn?.(`creditUserReferralOnFirstDelivery failed: ${e?.message || e}`);
+    return { credited: false, reason: "error" };
+  }
 };
 
 export const verifyUserOtpAndLogin = async (
