@@ -1098,6 +1098,14 @@ export async function completeDelivery(orderId, deliveryPartnerId, body = {}) {
     )
     .catch((e) => logger.warn(`referral credit hook failed: ${e?.message || e}`));
 
+  // Customer referral: the customer's first delivered order pays them and the
+  // friend whose code they used. Only a pending referral pays; never throws.
+  if (row.userId) {
+    import('../../../../core/auth/auth.service.js')
+      .then(({ creditUserReferralOnFirstDelivery }) => creditUserReferralOnFirstDelivery(String(row.userId)))
+      .catch((e) => logger.warn(`customer referral hook failed: ${e?.message || e}`));
+  }
+
   // Customer cashback on the delivered order. Idempotent per order, never throws.
   import('../../user/services/cashback.service.js')
     .then(({ awardOrderCashback }) => awardOrderCashback(row.id))
