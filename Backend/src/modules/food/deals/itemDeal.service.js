@@ -39,12 +39,8 @@ export const flashPrice = (price, deal) => {
     return round2(Math.max(0, p - cut));
 };
 
-/** Live deals for these restaurants, by dish: { flash, bogo }. */
-export async function liveDealsByItem(restaurantIds, at = new Date()) {
-    const ids = [...new Set((restaurantIds || []).map(String).filter(isId))];
-    const byItem = new Map();
-    if (!ids.length) return byItem;
-    const deals = await prisma.foodItemDeal.findMany({
+const liveDealRows = (ids, at) =>
+    prisma.foodItemDeal.findMany({
         where: {
             restaurantId: { in: ids },
             status: 'active',
@@ -53,6 +49,31 @@ export async function liveDealsByItem(restaurantIds, at = new Date()) {
         },
         orderBy: { createdAt: 'desc' },
     });
+
+/**
+ * The deals running at each restaurant, for its card in the list: at most one
+ * flash (the biggest) and one Buy 1 Get 1, as { kind, label, endsAt }.
+ */
+export async function liveDealsByRestaurant(restaurantIds, at = new Date()) {
+    const ids = [...new Set((restaurantIds || []).map(String).filter(isId))];
+    const out = new Map();
+    if (!ids.length) return out;
+    for (const deal of await liveDealRows(ids, at)) {
+        const entry = out.get(deal.restaurantId) || {};
+        if (deal.kind === 'bogo') entry.bogo ??= deal;
+        else if (!entry.flash || flashPrice(100, deal) < flashPrice(100, entry.flash)) entry.flash = deal;
+        out.set(deal.restaurantId, entry);
+    }
+    return new Map([...out].map(([id, e]) => [id, [e.flash, e.bogo].filter(Boolean)
+        .map((d) => ({ kind: d.kind, label: dealLabel(d), endsAt: d.endAt }))]));
+}
+
+/** Live deals for these restaurants, by dish: { flash, bogo }. */
+export async function liveDealsByItem(restaurantIds, at = new Date()) {
+    const ids = [...new Set((restaurantIds || []).map(String).filter(isId))];
+    const byItem = new Map();
+    if (!ids.length) return byItem;
+    const deals = await liveDealRows(ids, at);
     for (const deal of deals) {
         for (const itemId of deal.itemIds || []) {
             const entry = byItem.get(itemId) || {};
@@ -198,14 +219,16 @@ export async function deleteDeal(dealId, { restaurantId } = {}) {
  * restaurant, each with its dishes at the deal price. `zoneId` limits it to
  * restaurants in the customer's zone.
  */
-export async function listLiveFlashDeals({ zoneId } = {}) {
+export async function listLiveFlashDeals({ zoneId, kinds = ['flash'] } = {}) {
     const now = new Date();
+    const wanted = kinds.filter((k) => DEAL_KINDS.includes(k));
     const deals = await prisma.foodItemDeal.findMany({
         where: {
-            kind: 'flash',
+            kind: { in: wanted.length ? wanted : ['flash'] },
             status: 'active',
             OR: [{ startAt: null }, { startAt: { lte: now } }],
-            endAt: { gt: now },
+            // A Buy 1 Get 1 may run with no end; a flash deal always has one.
+            AND: [{ OR: [{ endAt: null }, { endAt: { gt: now } }] }],
             restaurant: {
                 status: 'approved',
                 ...(isId(zoneId) ? { zoneId: String(zoneId) } : {}),
@@ -251,6 +274,7 @@ export async function listLiveFlashDeals({ zoneId } = {}) {
             const r = deal.restaurant || {};
             return {
                 id: deal.id,
+                kind: deal.kind,
                 title: deal.title,
                 label: dealLabel(deal),
                 endsAt: deal.endAt,
