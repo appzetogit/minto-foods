@@ -1,5 +1,5 @@
 import { applyAppPricing } from '../../pricing/priceRules.service.js';
-import { applyItemDeals } from '../../deals/itemDeal.service.js';
+import { applyItemDeals, liveDealsByRestaurant } from '../../deals/itemDeal.service.js';
 import { logger } from '../../../../utils/logger.js';
 import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
@@ -247,6 +247,7 @@ const attachPublicOffersToRestaurants = async (restaurants = []) => {
             ...restaurant,
             activeOffers: [],
             offerCount: 0,
+            liveDeals: [],
         }));
     }
 
@@ -312,6 +313,12 @@ const attachPublicOffersToRestaurants = async (restaurants = []) => {
         }
     }
 
+    // Flash / Buy 1 Get 1 running now, tagged on the card in the list.
+    const dealsByRestaurant = await liveDealsByRestaurant(restaurantIds).catch((err) => {
+        logger.warn(`Live deals for restaurant list failed: ${err?.message || err}`);
+        return new Map();
+    });
+
     return restaurants.map((restaurant) => {
         const restaurantId = idOf(restaurant);
         const combinedOffers = [
@@ -322,7 +329,12 @@ const attachPublicOffersToRestaurants = async (restaurants = []) => {
         // offer; the card must not show the same coupon twice.
         const dedupedOffers = [...new Map(combinedOffers.map((o) => [o.id, o])).values()];
 
-        return { ...restaurant, activeOffers: dedupedOffers, offerCount: dedupedOffers.length };
+        return {
+            ...restaurant,
+            activeOffers: dedupedOffers,
+            offerCount: dedupedOffers.length,
+            liveDeals: dealsByRestaurant.get(restaurantId) || [],
+        };
     });
 };
 

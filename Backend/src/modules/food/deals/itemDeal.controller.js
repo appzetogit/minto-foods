@@ -54,4 +54,8 @@ export const adminDelete = handle(async (req, res) => {
 
 // Customers: every live flash deal, for the Flash Deals page.
 export const publicFlashDeals = handle(async (req, res) =>
-    sendResponse(res, 200, 'Flash deals', { deals: await deals.listLiveFlashDeals({ zoneId: req.query?.zoneId }) }));
+    sendResponse(res, 200, 'Flash deals', { deals: await deals.listLiveFlashDeals({
+        zoneId: req.query?.zoneId,
+        // Older apps ask with no kinds and get flash deals only, as before.
+        kinds: String(req.query?.kinds || 'flash').split(',').map((k) => k.trim().toLowerCase()),
+    }) }));
