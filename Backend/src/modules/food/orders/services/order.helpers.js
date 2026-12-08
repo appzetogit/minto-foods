@@ -369,11 +369,11 @@ export function toGeoPoint(lat, lng) {
  * table now, so this writes immediately. Pass `tx` to enlist it in a surrounding
  * transaction alongside the status change itself.
  */
-export async function pushStatusHistory(orderId, { byRole, byId, from, to, note = "" }, tx = prisma) {
+export async function pushStatusHistory(orderId, { byRole, byId, from, to, note = "", at }, tx = prisma) {
   const row = await tx.orderStatusHistory.create({
     data: {
       orderId: String(orderId),
-      at: new Date(),
+      at: at instanceof Date ? at : new Date(),
       byRole,
       byId: byId ? String(byId) : null,
       from,

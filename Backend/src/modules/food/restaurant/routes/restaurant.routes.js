@@ -105,8 +105,8 @@ import { listBannersForRestaurantAppController } from '../../admin/controllers/r
 import { cacheResponse, invalidateCache } from '../../../../middleware/cache.js';
 import { prisma } from '../../../../config/prisma.js';
 import { buildOrderIdentityFilter, pushStatusHistory } from '../../orders/services/order.helpers.js';
+import { CANCEL_ACK_NOTE } from '../../orders/services/handoverTiming.js';
 
-const CANCEL_ACK_NOTE = 'Restaurant acknowledged the cancellation';
 
 const router = express.Router();
 
@@ -360,12 +360,27 @@ router.post('/orders/:orderId/cancellation-acknowledged', authMiddleware, requir
         const restaurantId = req.user?.userId;
         const order = await prisma.foodOrder.findFirst({
             where: { ...(buildOrderIdentityFilter(req.params.orderId) || { id: '' }), restaurantId: String(restaurantId) },
-            select: { id: true, orderStatus: true, statusHistory: { where: { note: CANCEL_ACK_NOTE }, select: { id: true } } },
+            select: {
+                id: true,
+                orderStatus: true,
+                statusHistory: {
+                    where: { OR: [{ note: CANCEL_ACK_NOTE }, { to: { startsWith: 'cancelled' } }] },
+                    select: { note: true, at: true },
+                },
+            },
         });
         if (!order) return sendError(res, 404, 'Order not found');
         if (!String(order.orderStatus).startsWith('cancelled')) return sendError(res, 400, 'This order is not cancelled');
-        if (!order.statusHistory.length) {
+        if (!order.statusHistory.some((h) => h.note === CANCEL_ACK_NOTE)) {
+            // When OK was tapped on the phone, which may have been offline and
+            // sent this later. Kept only if it falls after the cancellation and
+            // not in the future; otherwise the time it reached us.
+            const now = new Date();
+            const cancelledAt = order.statusHistory.reduce((t, h) => (h.at > t ? h.at : t), new Date(0));
+            const tapped = new Date(req.body?.ackedAt);
+            const at = tapped >= cancelledAt && tapped <= now ? tapped : now;
             await pushStatusHistory(order.id, {
+                at,
                 byRole: 'RESTAURANT',
                 byId: restaurantId,
                 from: order.orderStatus,
