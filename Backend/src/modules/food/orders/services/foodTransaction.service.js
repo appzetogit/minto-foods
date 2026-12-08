@@ -254,8 +254,12 @@ export async function createInitialTransaction(order) {
   // Price-rule markup is Minto's: the restaurant is paid on its own prices.
   const priceMarkupAmount = priceMarkupOf(order);
   let restaurantNet = subtotal - priceMarkupAmount + packagingFee - restaurantCommission;
+  // The checkout tip is inside riderEarning and inside the total: the customer
+  // pays it and the rider gets it, so it is not a cost to the platform. It used
+  // to be subtracted here, which cut the platform's profit by every tip.
+  const checkoutTip = Math.min(Number(order.tipAmount) || 0, riderShare);
   let platformNetProfit =
-    platformFee + deliveryFee + deliveryFeeGst + restaurantCommission - riderShare + priceMarkupAmount;
+    platformFee + deliveryFee + deliveryFeeGst + restaurantCommission - (riderShare - checkoutTip) + priceMarkupAmount;
   let adminDiscountShare = 0;
   let restaurantDiscountShare = 0;
   let discountAdminBearPercentage = 0;

@@ -144,6 +144,17 @@ export const tipAfterDelivery = async ({ userId, orderId, amount }) => {
             return row;
         });
 
+        // Tell the rider: a tip that arrives days later is otherwise invisible
+        // until they open their earnings.
+        import('./order.helpers.js').then(({ notifyOwnerSafely }) => notifyOwnerSafely(
+            { ownerType: 'DELIVERY_PARTNER', ownerId: order.dispatchDeliveryPartnerId },
+            {
+                title: `You received a ₹${tip} tip 🎉`,
+                body: `A customer tipped you for order #${updated.orderId}. It has been added to your earnings.`,
+                data: { type: 'tip_received', orderId: String(updated.orderId), amount: String(tip) },
+            },
+        )).catch(() => {});
+
         return {
             orderId: updated.orderId,
             tipAdded: tip,

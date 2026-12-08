@@ -364,6 +364,7 @@ router.delete('/restaurants/:id', adminController.deleteRestaurant);
 // paying people out is the same authority as approving a withdrawal.
 router.get('/withdrawals/balance-sheet/restaurants', adminController.getBalanceSheetRestaurants);
 router.get('/withdrawals/balance-sheet/riders', adminController.getBalanceSheetRiders);
+router.get('/withdrawals/balance-sheet/riders/:riderId/statement', adminController.getBalanceSheetRiderStatement);
 router.get('/withdrawals/balance-sheet/history', adminController.getBalanceSheetHistory);
 router.post('/withdrawals/balance-sheet/payout/:entityType/:entityId', adminController.payoutBalance);
 

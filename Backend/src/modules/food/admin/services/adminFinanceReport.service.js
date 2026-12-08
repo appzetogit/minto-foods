@@ -162,14 +162,21 @@ export async function getTransactionReport(query = {}) {
     const view = VIEWS[String(query.view || '').trim()] || null;
     const rowsWhere = view ? { AND: [where, view] } : where;
 
-    const [transactionRows, total, completed, refunded, legacyRefunded] = await Promise.all([
+    const [transactionRows, total, completed, refunded, legacyRefunded, completedTips] = await Promise.all([
         prisma.foodTransaction.findMany({
             where: rowsWhere,
             orderBy: { createdAt: 'desc' },
             skip: (page - 1) * limit,
             take: limit,
             include: {
-                order: { select: { orderId: true, order_id: true, orderStatus: true, refundAmount: true } },
+                order: {
+                    select: {
+                        orderId: true, order_id: true, orderStatus: true, refundAmount: true,
+                        subtotal: true, packagingFee: true, deliveryFee: true, deliveryFeeGst: true,
+                        platformFee: true, tax: true, discount: true, total: true,
+                        tipAmount: true, riderEarning: true, riderCancelPay: true,
+                    },
+                },
                 restaurant: { select: { restaurantName: true } },
             },
         }),
@@ -195,6 +202,11 @@ export async function getTransactionReport(query = {}) {
             _sum: { totalCustomerPaid: true },
             _count: { _all: true },
         }),
+        // Tips on the completed orders: every tip, checkout and after delivery.
+        prisma.foodOrder.aggregate({
+            where: { foodTransaction: { is: { AND: [where, COMPLETED] } } },
+            _sum: { tipAmount: true },
+        }),
     ]);
 
     // The user is not a relation on the transaction, so the names come from one
@@ -206,6 +218,8 @@ export async function getTransactionReport(query = {}) {
         })
         : [];
     const nameByUserId = new Map(users.map((u) => [u.id, u.name]));
+    // Loaded here, not at the top: order.service imports admin services itself.
+    const { buildAdminSplitDetails } = await import('../../orders/services/order.service.js');
 
     const transactions = transactionRows.map((tx) => {
         const subtotal = num(tx.subtotal);
@@ -224,9 +238,20 @@ export async function getTransactionReport(query = {}) {
         const platformFee = num(tx.platformFee)
             || Math.max(0, total - subtotal - packagingFee - deliveryFee - tax + discount);
 
+        // The tip is inside the rider's share; pulled out so the admin can see
+        // what was trip pay and what was the customer's tip, order by order.
+        const split = tx.order ? buildAdminSplitDetails(tx.order) : { tipOnOrder: 0, tipAfterDelivery: 0, tipTotal: 0 };
+        const riderEarning = num(tx.order?.riderEarning);
+        const delivered = tx.order?.orderStatus === 'delivered';
+
         return {
             id: tx.id,
             orderId: tx.order?.orderId || tx.order?.order_id || 'N/A',
+            tipAtCheckout: split.tipOnOrder,
+            tipAfterDelivery: split.tipAfterDelivery,
+            tip: split.tipTotal,
+            riderTripPay: delivered ? Math.max(0, Math.round((riderEarning - split.tipTotal) * 100) / 100) : 0,
+            riderCancelPay: delivered ? 0 : num(tx.order?.riderCancelPay),
             orderStatus: tx.order?.orderStatus || '',
             statusLabel: transactionStatusLabel(tx),
             refundAmount: num(tx.order?.refundAmount),
@@ -258,6 +283,7 @@ export async function getTransactionReport(query = {}) {
         adminEarning: num(completed._sum.platformNetProfit),
         restaurantEarning: num(completed._sum.restaurantShare),
         deliverymanEarning: num(completed._sum.riderShare),
+        tips: num(completedTips._sum.tipAmount),
     };
 
     return {

@@ -5,6 +5,8 @@ import {
 import { toast } from "sonner"
 import { adminAPI } from "@food/api"
 import ManualEntries from "@food/components/admin/balance-sheet/ManualEntries"
+import RiderStatement from "@food/components/admin/balance-sheet/RiderStatement"
+import { Link } from "react-router-dom"
 
 /**
  * What the platform owes each restaurant and rider for a period, and paying it.
@@ -67,6 +69,8 @@ export default function BalanceSheet() {
   const [search, setSearch] = useState("")
   const [history, setHistory] = useState([])
   const [showHistory, setShowHistory] = useState(false)
+  const [statementFor, setStatementFor] = useState(null)
+  const statementParams = useMemo(() => rangeParams(period), [period])
 
   // A failed load used to look exactly like an empty week ("Nothing
   // outstanding"), so an error read as riders having earned nothing.
@@ -294,10 +298,18 @@ export default function BalanceSheet() {
           </div>
         </div>
 
-        <div className={`grid grid-cols-2 gap-4 ${isRestaurants ? "lg:grid-cols-4" : "lg:grid-cols-6"}`}>
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <Stat label={isRestaurants ? "Restaurants owed" : "Riders"} value={totals.entities ?? 0} />
           <Stat label={isRestaurants ? "Orders" : "Deliveries"} value={(isRestaurants ? totals.orders : totals.deliveries) ?? 0} />
-          {!isRestaurants && <Stat label="Riders earned this week" value={money(totals.weekEarnings ?? 0)} />}
+          {!isRestaurants && (
+            <>
+              <Stat label="Riders earned this period" value={money(totals.periodTotal ?? 0)} />
+              <Stat label="Trip pay" value={money(totals.tripPay ?? 0)} />
+              <Stat label="Tips from customers" value={money(totals.tips ?? 0)} />
+              <Stat label="Incentives + bonuses" value={money((totals.incentives ?? 0) + (totals.otherBonus ?? 0))} />
+              <Stat label="Cancel pay + adjustments" value={money((totals.cancelPay ?? 0) + (totals.adjustments ?? 0))} />
+            </>
+          )}
           <Stat
             label={isRestaurants ? "Commission kept" : "Cash held by riders now"}
             value={money(isRestaurants ? totals.commission : totals.cashInHand)}
@@ -312,15 +324,27 @@ export default function BalanceSheet() {
           )}
         </div>
 
+        {!isRestaurants && totals.pendingIncentives > 0 && (
+          <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3">
+            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+            <p className="text-sm text-red-900">
+              <strong>{totals.pendingIncentiveCount} incentive{totals.pendingIncentiveCount === 1 ? "" : "s"} worth {money(totals.pendingIncentives)}</strong>{" "}
+              met their target but are not approved yet, so they are <strong>not in the balances below</strong>.
+              Approve or reject them before paying:{" "}
+              <Link to="/admin/food/delivery-partners/earning-addon-history" className="underline font-semibold">Earning Addon History</Link>.
+            </p>
+          </div>
+        )}
+
         {!isRestaurants && (
           <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
             <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <p className="text-sm text-amber-900">
-              The week columns show what happened in the selected week. <strong>Balance</strong> is the
-              rider's account right now, the same figures as the rider app: everything earned (deliveries, tips,
-              cancel pay, bonuses) minus everything already paid, <strong>minus the COD cash they are still
-              holding</strong>. Positive = pay the rider. Negative = collect cash from the rider. Settling takes
-              the rider to ₹0 on both the balance sheet and the app.
+              The period columns break down what each rider earned in the selected dates: trip pay, customer tips,
+              cancellation pay, incentives, bonuses and adjustments. <strong>Final payable</strong> is the rider's
+              account right now (same as the rider app): everything ever earned − everything already paid −
+              pending withdrawal requests − <strong>COD cash they are still holding</strong>. Positive = pay the
+              rider, negative = collect cash. Click <strong>Statement</strong> for the full order-wise breakdown.
             </p>
           </div>
         )}
@@ -367,15 +391,19 @@ export default function BalanceSheet() {
                       </>
                     ) : (
                       <>
-                        <Th align="right">Earned (week)</Th>
-                        <Th align="right">Bonus (week)</Th>
-                        <Th align="right">COD cash (week)</Th>
-                        <Th align="right">Paid (week)</Th>
+                        <Th align="right">Trip pay</Th>
+                        <Th align="right">Tips</Th>
+                        <Th align="right">Cancel pay</Th>
+                        <Th align="right">Incentives</Th>
+                        <Th align="right">Bonus / adj.</Th>
+                        <Th align="right">Earned (period)</Th>
+                        <Th align="right">COD cash (period)</Th>
+                        <Th align="right">Paid (period)</Th>
                         <Th align="right">Owed to rider now</Th>
                         <Th align="right">Cash held now</Th>
                       </>
                     )}
-                    <Th align="right">{isRestaurants ? "Payable" : "Balance"}</Th>
+                    <Th align="right">{isRestaurants ? "Payable" : "Final payable"}</Th>
                     <Th align="center">Action</Th>
                   </tr>
                 </thead>
@@ -401,8 +429,17 @@ export default function BalanceSheet() {
                         </>
                       ) : (
                         <>
-                          <td className="px-4 py-3 text-right text-sm text-slate-900 font-medium">{money(row.weekEarnings)}</td>
-                          <td className="px-4 py-3 text-right text-sm text-slate-700">{money(row.bonus)}</td>
+                          <td className="px-4 py-3 text-right text-sm text-slate-700">{money(row.tripPay)}</td>
+                          <td className="px-4 py-3 text-right text-sm text-slate-700">{money(row.tips)}</td>
+                          <td className="px-4 py-3 text-right text-sm text-slate-700">{money(row.cancelPay)}</td>
+                          <td className="px-4 py-3 text-right text-sm text-slate-700">
+                            {money(row.incentives)}
+                            {row.pendingIncentives > 0 && (
+                              <span className="block text-[11px] text-red-600">+{money(row.pendingIncentives)} awaiting approval</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-right text-sm text-slate-700">{money((row.otherBonus ?? 0) + (row.adjustments ?? 0))}</td>
+                          <td className="px-4 py-3 text-right text-sm text-slate-900 font-semibold">{money(row.periodTotal)}</td>
                           <td className="px-4 py-3 text-right text-sm text-slate-700">{money(row.cashCollected)}</td>
                           <td className="px-4 py-3 text-right text-sm text-emerald-700">{money(row.paidThisWeek)}</td>
                           <td className="px-4 py-3 text-right text-sm text-slate-700">
@@ -425,7 +462,16 @@ export default function BalanceSheet() {
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-center">
+                      <td className="px-4 py-3 text-center whitespace-nowrap">
+                        {!isRestaurants && (
+                          <button
+                            type="button"
+                            onClick={() => setStatementFor(row)}
+                            className="mr-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100"
+                          >
+                            Statement
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={payingId === row.entityId || (!isRestaurants && row.payable === 0 && !(row.owedToRider > 0 && row.cashInHand > 0))}
@@ -506,6 +552,15 @@ export default function BalanceSheet() {
         {/* Beside the derived figures, never inside them: a payout total that
             quietly contains a hand-typed expense cannot be traced to orders. */}
         <ManualEntries className="mt-6" from={period.from} to={period.to} />
+
+        {statementFor && (
+          <RiderStatement
+            rider={statementFor}
+            params={statementParams}
+            periodLabel={`${period.from} to ${period.to}`}
+            onClose={() => setStatementFor(null)}
+          />
+        )}
       </div>
     </div>
   )

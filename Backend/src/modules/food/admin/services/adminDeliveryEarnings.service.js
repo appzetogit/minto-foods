@@ -225,7 +225,7 @@ export async function getDeliveryEarnings(query = {}) {
             take: limit,
             select: {
                 id: true, orderId: true, orderStatus: true, createdAt: true,
-                riderEarning: true, deliveryFee: true, total: true,
+                riderEarning: true, deliveryFee: true, total: true, tipAmount: true,
                 riderCancelPay: true, riderCancelPayReason: true,
                 deliveryPartner: { select: { id: true, name: true, phone: true } },
                 restaurant: { select: { restaurantName: true } },
@@ -252,6 +252,11 @@ export async function getDeliveryEarnings(query = {}) {
                 where: { ...where, riderCancelPay: { gt: 0 } },
                 _sum: { riderCancelPay: true },
             }),
+            // Tips are inside riderEarning; summed so the page can say how much.
+            prisma.foodOrder.aggregate({
+                where: { ...where, orderStatus: 'delivered' },
+                _sum: { tipAmount: true },
+            }),
         ]),
         // GROUP BY in the database: Prisma's distinct loads every order.
         prisma.foodOrder.groupBy({ by: ['dispatchDeliveryPartnerId'], where }),
@@ -272,6 +277,8 @@ export async function getDeliveryEarnings(query = {}) {
         // Not delivered yet: what it will pay, shown apart from the earned amount.
         expectedAmount: num(order.riderEarning) || num(order.deliveryFee),
         cancelPayReason: order.riderCancelPayReason || null,
+        // The customer's tip, already inside `amount`.
+        tip: order.orderStatus === 'delivered' ? num(order.tipAmount) : 0,
         orderTotal: num(order.total),
         deliveryFee: num(order.deliveryFee),
         orderStatus: order.orderStatus || 'N/A',
@@ -289,6 +296,7 @@ export async function getDeliveryEarnings(query = {}) {
             // Delivery pay (tips included) and cancellation pay, as before.
             deliveryEarnings: deliveryTotal,
             cancelPay: cancelPayTotal,
+            tips: round2(totals[3]._sum.tipAmount),
             // Earning add-ons and admin bonuses credited in the period. They
             // were missing here, so a rider with three credited bonuses
             // showed none of them on this page.

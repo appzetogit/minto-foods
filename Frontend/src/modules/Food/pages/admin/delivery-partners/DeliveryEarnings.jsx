@@ -314,6 +314,7 @@ export default function DeliveryEarnings() {
                 <p className="text-2xl font-bold text-green-600">{formatCurrency(summary.totalEarnings || 0)}</p>
                 <p className="text-xs text-slate-500 mt-1">
                   Deliveries {formatCurrency(summary.deliveryEarnings || 0)}
+                  {Number(summary.tips) > 0 && <> (incl. tips {formatCurrency(summary.tips)})</>}
                   {" + "}Bonuses {formatCurrency(summary.totalBonuses || 0)}
                   {Number(summary.cancelPay) > 0 && <>{" + "}Cancel pay {formatCurrency(summary.cancelPay)}</>}
                 </p>
@@ -612,6 +613,9 @@ export default function DeliveryEarnings() {
                       </td>
                       <td className="px-4 py-3 text-sm font-semibold text-green-600">
                         {formatCurrency(earning.amount)}
+                        {earning.tip > 0 && (
+                          <span className="block text-[11px] font-normal text-slate-500">incl. {formatCurrency(earning.tip)} tip</span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-sm text-slate-700">
                         {formatCurrency(earning.orderTotal)}

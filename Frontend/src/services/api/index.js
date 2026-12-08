@@ -1222,6 +1222,12 @@ export const adminAPI = {
       params,
       contextModule: "admin",
     }),
+  /** One rider's order-wise payout statement for the period. */
+  getBalanceSheetRiderStatement: (riderId, params = {}) =>
+    apiClient.get(`/food/admin/withdrawals/balance-sheet/riders/${String(riderId)}/statement`, {
+      params,
+      contextModule: "admin",
+    }),
   /** Past payout runs. */
   getBalanceSheetHistory: (params = {}) =>
     apiClient.get("/food/admin/withdrawals/balance-sheet/history", {
