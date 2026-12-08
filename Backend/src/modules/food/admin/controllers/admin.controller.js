@@ -1495,6 +1495,15 @@ export async function getBalanceSheetRiders(req, res, next) {
     }
 }
 
+export async function getBalanceSheetRiderStatement(req, res, next) {
+    try {
+        const data = await adminService.getRiderBalanceStatement(req.params.riderId, req.query);
+        res.status(200).json({ success: true, message: 'Rider statement fetched', data });
+    } catch (error) {
+        next(error);
+    }
+}
+
 export async function payoutBalance(req, res, next) {
     try {
         const data = await adminService.payoutEntity(req.params.entityType, req.params.entityId, {

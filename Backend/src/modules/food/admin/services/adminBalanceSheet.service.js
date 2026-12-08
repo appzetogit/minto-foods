@@ -1,7 +1,7 @@
 import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
-import { getRiderSheet, settleRider } from './adminRiderSettlement.service.js';
+import { getRiderSheet, getRiderStatement, settleRider } from './adminRiderSettlement.service.js';
 
 /**
  * What the platform owes each restaurant and rider, and paying it.
@@ -133,6 +133,11 @@ const emptyTotals = () => ({ entities: 0, orders: 0, grossSales: 0, commission: 
  */
 export async function getRiderBalances(query = {}) {
     return getRiderSheet(parsePeriod(query));
+}
+
+/** One rider's order-wise statement for the period (see getRiderStatement). */
+export async function getRiderBalanceStatement(riderId, query = {}) {
+    return getRiderStatement(riderId, parsePeriod(query));
 }
 
 // ─── Paying out ──────────────────────────────────────────────────────────────

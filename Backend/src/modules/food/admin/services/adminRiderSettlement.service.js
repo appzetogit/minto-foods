@@ -97,19 +97,45 @@ export async function riderAccounts(riderIds, client = prisma) {
             owedToRider,
             cashHeld: c.cashHeld,
             net: money(owedToRider - c.cashHeld),
+            // Everything the rider has ever earned, part by part. These add
+            // up to totalEarned, which is what the payable is worked out from.
+            lifetime: {
+                deliveries: b.deliveries,
+                tripPay: b.tripPay,
+                tips: b.tips,
+                cancelPay: b.cancelPay,
+                incentives: b.incentives,
+                bonus: b.otherBonus,
+                adjustments: b.adjustments,
+                totalEarned: b.totalEarned,
+                withdrawn: b.withdrawn,
+                settled: b.settled,
+                cashCollected: c.collected,
+                cashDeposited: c.deposited,
+            },
         });
     }
     return out;
 }
 
+/** Earning add-ons, as their approval writes them (adminEarningAddon.service). */
+const INCENTIVE_WHERE = {
+    OR: [{ transactionId: { startsWith: 'ADDON-' } }, { reference: { startsWith: 'Earning Addon' } }],
+};
+
+const EMPTY_ACTIVITY = Object.freeze({
+    deliveries: 0, earned: 0, tripPay: 0, tips: 0, cancelPay: 0, bonus: 0, incentives: 0, adjustments: 0,
+    pendingIncentives: 0, pendingIncentiveCount: 0, cashCollected: 0, cashDeposited: 0, paid: 0,
+});
+
 /** What happened in the selected week, for the activity columns. */
 async function weekActivity(start, end) {
     const inWeek = { gte: start, lte: end };
-    const [delivered, cancelled, cash, bonuses, deposits, settlements, withdrawals] = await Promise.all([
+    const [delivered, cancelled, cash, bonuses, incentives, adjustments, pendingIncentives, deposits, settlements, withdrawals] = await Promise.all([
         prisma.foodOrder.groupBy({
             by: ['dispatchDeliveryPartnerId'],
             where: { dispatchDeliveryPartnerId: { not: null }, orderStatus: 'delivered', createdAt: inWeek },
-            _sum: { riderEarning: true },
+            _sum: { riderEarning: true, tipAmount: true },
             _count: { _all: true },
         }),
         prisma.foodOrder.groupBy({
@@ -126,6 +152,29 @@ async function weekActivity(start, end) {
             by: ['deliveryPartnerId'],
             where: { createdAt: inWeek },
             _sum: { amount: true },
+        }),
+        prisma.deliveryBonusTransaction.groupBy({
+            by: ['deliveryPartnerId'],
+            where: { createdAt: inWeek, ...INCENTIVE_WHERE },
+            _sum: { amount: true },
+        }),
+        // Manual admin changes, the same rows riderBalances counts.
+        prisma.transaction.groupBy({
+            by: ['entityId', 'type'],
+            where: {
+                entityType: 'deliveryBoy', category: 'adjustment', idempotencyKey: null,
+                status: 'completed', createdAt: inWeek,
+            },
+            _sum: { amount: true },
+        }),
+        // Targets met but not approved yet: not owed until an admin credits
+        // them, so not in the payable -- but the admin must see them before
+        // paying, or the rider is paid short and asks why.
+        prisma.foodEarningAddonHistory.groupBy({
+            by: ['deliveryPartnerId'],
+            where: { status: 'pending' },
+            _sum: { earningAmount: true },
+            _count: { _all: true },
         }),
         prisma.foodDeliveryCashDeposit.groupBy({
             by: ['deliveryPartnerId'],
@@ -147,7 +196,7 @@ async function weekActivity(start, end) {
     const act = new Map();
     const at = (id) => {
         if (!act.has(id)) {
-            act.set(id, { deliveries: 0, earned: 0, cancelPay: 0, bonus: 0, cashCollected: 0, cashDeposited: 0, paid: 0 });
+            act.set(id, { ...EMPTY_ACTIVITY });
         }
         return act.get(id);
     };
@@ -155,10 +204,22 @@ async function weekActivity(start, end) {
         const a = at(g.dispatchDeliveryPartnerId);
         a.deliveries = g._count._all;
         a.earned = money(g._sum.riderEarning);
+        a.tips = money(Math.min(num(g._sum.tipAmount), a.earned));
+        a.tripPay = money(a.earned - a.tips);
     }
     for (const g of cancelled) at(g.dispatchDeliveryPartnerId).cancelPay = money(g._sum.riderCancelPay);
     for (const g of cash) at(g.dispatchDeliveryPartnerId).cashCollected = money(g._sum.total);
     for (const g of bonuses) at(g.deliveryPartnerId).bonus = money(g._sum.amount);
+    for (const g of incentives) at(g.deliveryPartnerId).incentives = money(g._sum.amount);
+    for (const g of adjustments) {
+        const a = at(g.entityId);
+        a.adjustments = money(a.adjustments + (g.type === 'credit' ? 1 : -1) * num(g._sum.amount));
+    }
+    for (const g of pendingIncentives) {
+        const a = at(g.deliveryPartnerId);
+        a.pendingIncentives = money(g._sum.earningAmount);
+        a.pendingIncentiveCount = g._count._all;
+    }
     for (const g of deposits) at(g.deliveryPartnerId).cashDeposited = money(g._sum.amount);
     for (const g of settlements) at(g.entityId).paid += money(g._sum.amount);
     for (const g of withdrawals) at(g.deliveryPartnerId).paid += money(g._sum.amount);
@@ -191,11 +252,11 @@ export async function getRiderSheet({ start, end }) {
         }),
     ]);
     const partnerById = new Map(partners.map((p) => [p.id, p]));
-    const empty = { deliveries: 0, earned: 0, cancelPay: 0, bonus: 0, cashCollected: 0, cashDeposited: 0, paid: 0 };
 
     const rows = ids
         .map((id) => {
-            const a = activity.get(id) || empty;
+            const a = activity.get(id) || EMPTY_ACTIVITY;
+            const otherBonus = money(a.bonus - a.incentives);
             const acc = accounts.get(id);
             const p = partnerById.get(id);
             if (!acc || !p) return null;
@@ -207,6 +268,16 @@ export async function getRiderSheet({ start, end }) {
                 // This week
                 deliveries: a.deliveries,
                 weekEarnings: money(a.earned + a.cancelPay),
+                // The week's earnings part by part; periodTotal is all of them.
+                tripPay: a.tripPay,
+                tips: a.tips,
+                cancelPay: a.cancelPay,
+                incentives: a.incentives,
+                otherBonus,
+                adjustments: a.adjustments,
+                periodTotal: money(a.earned + a.cancelPay + a.bonus + a.adjustments),
+                pendingIncentives: a.pendingIncentives,
+                pendingIncentiveCount: a.pendingIncentiveCount,
                 bonus: a.bonus,
                 cashCollected: a.cashCollected,
                 cashDeposited: a.cashDeposited,
@@ -216,6 +287,7 @@ export async function getRiderSheet({ start, end }) {
                 pendingWithdrawals: acc.pendingWithdrawals,
                 cashInHand: acc.cashHeld,
                 payable: acc.net,
+                lifetime: acc.lifetime,
                 // What a settle can actually move now: pay up to the net, or
                 // collect up to the cash held (an overpayment is not cash).
                 settleAmount: acc.net > 0
@@ -234,7 +306,7 @@ export async function getRiderSheet({ start, end }) {
         })
         .filter(Boolean)
         .filter((r) => r.deliveries || r.weekEarnings || r.bonus || r.cashCollected || r.cashDeposited
-            || r.paidThisWeek || r.owedToRider || r.cashInHand)
+            || r.paidThisWeek || r.owedToRider || r.cashInHand || r.adjustments || r.pendingIncentives)
         .sort((x, y) => Math.abs(y.payable) - Math.abs(x.payable));
 
     const sum = (key) => money(rows.reduce((s, r) => s + num(r[key]), 0));
@@ -245,6 +317,16 @@ export async function getRiderSheet({ start, end }) {
             entities: rows.length,
             deliveries: rows.reduce((s, r) => s + r.deliveries, 0),
             weekEarnings: sum('weekEarnings'),
+            tripPay: sum('tripPay'),
+            tips: sum('tips'),
+            cancelPay: sum('cancelPay'),
+            incentives: sum('incentives'),
+            otherBonus: sum('otherBonus'),
+            adjustments: sum('adjustments'),
+            periodTotal: sum('periodTotal'),
+            pendingIncentives: sum('pendingIncentives'),
+            pendingIncentiveCount: rows.reduce((s, r) => s + r.pendingIncentiveCount, 0),
+            pendingWithdrawals: sum('pendingWithdrawals'),
             bonus: sum('bonus'),
             cashCollected: sum('cashCollected'),
             paidThisWeek: sum('paidThisWeek'),
@@ -426,4 +508,164 @@ export async function settleRider(entityId, body = {}, period = {}) {
             account: after,
         };
     });
+}
+
+/**
+ * One rider's statement for the period: every order that paid them, with the
+ * tip pulled out of the trip pay, then bonuses, incentives, adjustments, cash
+ * and payouts -- and the account now, so the payable can be traced line by
+ * line back to the money that makes it up.
+ */
+export async function getRiderStatement(entityId, { start, end }) {
+    if (!isId(entityId)) throw new ValidationError('Invalid rider id');
+    const riderId = String(entityId);
+    const inPeriod = { gte: start, lte: end };
+    const { buildAdminSplitDetails } = await import('../../orders/services/order.service.js');
+
+    const [partner, orders, bonuses, pendingIncentives, adjustments, deposits, settlements, withdrawals, accounts] = await Promise.all([
+        prisma.foodDeliveryPartner.findUnique({ where: { id: riderId }, select: { id: true, name: true, phone: true } }),
+        prisma.foodOrder.findMany({
+            where: {
+                dispatchDeliveryPartnerId: riderId,
+                createdAt: inPeriod,
+                OR: [{ orderStatus: 'delivered' }, { riderCancelPay: { gt: 0 } }],
+            },
+            orderBy: { createdAt: 'desc' },
+            take: 1000,
+            select: {
+                id: true, orderId: true, orderStatus: true, createdAt: true, deliveredAt: true, paymentMethod: true,
+                subtotal: true, packagingFee: true, deliveryFee: true, deliveryFeeGst: true, platformFee: true,
+                tax: true, discount: true, total: true, tipAmount: true, riderEarning: true,
+                riderCancelPay: true, riderCancelPayReason: true,
+                restaurant: { select: { restaurantName: true } },
+            },
+        }),
+        prisma.deliveryBonusTransaction.findMany({
+            where: { deliveryPartnerId: riderId, createdAt: inPeriod },
+            orderBy: { createdAt: 'desc' },
+            select: { transactionId: true, amount: true, reference: true, createdAt: true },
+        }),
+        prisma.foodEarningAddonHistory.findMany({
+            where: { deliveryPartnerId: riderId, status: 'pending' },
+            orderBy: { completedAt: 'desc' },
+            select: { id: true, earningAmount: true, completedAt: true, offer: { select: { title: true } } },
+        }),
+        prisma.transaction.findMany({
+            where: {
+                entityType: 'deliveryBoy', entityId: riderId, category: 'adjustment', idempotencyKey: null,
+                status: 'completed', createdAt: inPeriod,
+            },
+            orderBy: { createdAt: 'desc' },
+            select: { type: true, amount: true, description: true, createdAt: true },
+        }),
+        prisma.foodDeliveryCashDeposit.findMany({
+            where: { deliveryPartnerId: riderId, status: 'Completed', createdAt: inPeriod },
+            orderBy: { createdAt: 'desc' },
+            select: { amount: true, paymentMethod: true, adminNote: true, createdAt: true },
+        }),
+        prisma.settlement.findMany({
+            where: { entityType: 'deliveryBoy', entityId: riderId, status: 'processed', processedAt: inPeriod },
+            orderBy: { processedAt: 'desc' },
+            select: { amount: true, payoutRef: true, notes: true, processedAt: true },
+        }),
+        prisma.foodDeliveryWithdrawal.findMany({
+            where: {
+                deliveryPartnerId: riderId,
+                status: { in: ['approved', 'pending'] },
+                createdAt: inPeriod,
+            },
+            orderBy: { createdAt: 'desc' },
+            select: { amount: true, status: true, createdAt: true, processedAt: true },
+        }),
+        riderAccounts([riderId]),
+    ]);
+    if (!partner) throw new ValidationError('Rider not found');
+
+    const orderLines = orders.map((o) => {
+        const delivered = o.orderStatus === 'delivered';
+        const earning = delivered ? money(o.riderEarning) : 0;
+        const split = buildAdminSplitDetails(o);
+        const tip = delivered ? money(Math.min(split.tipTotal, earning)) : 0;
+        const tipAtCheckout = money(Math.min(split.tipOnOrder, tip));
+        const cancelPay = delivered ? 0 : money(o.riderCancelPay);
+        return {
+            orderId: o.orderId,
+            id: o.id,
+            date: o.deliveredAt || o.createdAt,
+            status: o.orderStatus,
+            restaurant: o.restaurant?.restaurantName || '',
+            paymentMethod: o.paymentMethod,
+            tripPay: money(earning - tip),
+            tipAtCheckout,
+            tipAfterDelivery: money(tip - tipAtCheckout),
+            tip,
+            cancelPay,
+            cancelPayReason: o.riderCancelPayReason || null,
+            total: money(earning + cancelPay),
+            // Cash the rider took from the customer on this order.
+            codCollected: delivered && o.paymentMethod === 'cash' ? money(o.total) : 0,
+        };
+    });
+    const bonusLines = bonuses.map((b) => {
+        const incentive = String(b.transactionId).startsWith('ADDON-') || String(b.reference).startsWith('Earning Addon');
+        return {
+            type: incentive ? 'incentive' : 'bonus',
+            title: String(b.reference || '').replace(/^Earning Addon:\s*/, '') || (incentive ? 'Incentive' : 'Bonus'),
+            transactionId: b.transactionId,
+            amount: money(b.amount),
+            date: b.createdAt,
+        };
+    });
+    const adjustmentLines = adjustments.map((t) => ({
+        amount: money((t.type === 'credit' ? 1 : -1) * num(t.amount)),
+        description: t.description,
+        date: t.createdAt,
+    }));
+    const payoutLines = [
+        ...settlements.map((st) => ({
+            kind: st.notes === 'Paid to rider' ? 'paid' : 'kept_from_cash',
+            amount: money(st.amount), reference: st.payoutRef, note: st.notes, date: st.processedAt,
+        })),
+        ...withdrawals.map((w) => ({
+            kind: w.status === 'approved' ? 'withdrawal' : 'withdrawal_pending',
+            amount: money(w.amount), reference: '', note: w.status === 'approved' ? 'Withdrawal approved' : 'Withdrawal requested',
+            date: w.processedAt || w.createdAt,
+        })),
+    ].sort((a, b) => new Date(b.date) - new Date(a.date));
+
+    const add = (list, key) => money(list.reduce((s, x) => s + num(x[key]), 0));
+    const incentiveTotal = add(bonusLines.filter((b) => b.type === 'incentive'), 'amount');
+    const bonusTotal = add(bonusLines.filter((b) => b.type === 'bonus'), 'amount');
+    const summary = {
+        deliveries: orderLines.filter((o) => o.status === 'delivered').length,
+        tripPay: add(orderLines, 'tripPay'),
+        tipAtCheckout: add(orderLines, 'tipAtCheckout'),
+        tipAfterDelivery: add(orderLines, 'tipAfterDelivery'),
+        tips: add(orderLines, 'tip'),
+        cancelPay: add(orderLines, 'cancelPay'),
+        incentives: incentiveTotal,
+        bonus: bonusTotal,
+        adjustments: add(adjustmentLines, 'amount'),
+        codCollected: add(orderLines, 'codCollected'),
+        cashDeposited: add(deposits, 'amount'),
+        paid: add(payoutLines.filter((p) => p.kind !== 'withdrawal_pending'), 'amount'),
+    };
+    summary.totalEarned = money(summary.tripPay + summary.tips + summary.cancelPay
+        + summary.incentives + summary.bonus + summary.adjustments);
+
+    return {
+        rider: partner,
+        period: { from: start, to: end },
+        summary,
+        // The account as it stands now: what the payout is worked out from.
+        account: accounts.get(riderId) || null,
+        orders: orderLines,
+        bonuses: bonusLines,
+        pendingIncentives: pendingIncentives.map((h) => ({
+            id: h.id, title: h.offer?.title || 'Incentive', amount: money(h.earningAmount), completedAt: h.completedAt,
+        })),
+        adjustments: adjustmentLines,
+        deposits: deposits.map((d) => ({ amount: money(d.amount), method: d.paymentMethod, note: d.adminNote, date: d.createdAt })),
+        payouts: payoutLines,
+    };
 }
