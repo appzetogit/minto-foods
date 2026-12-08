@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handoverInfo, stuckInfo, orderTimeline, HANDOVER_SECONDS } from './handoverTiming.js';
+import { handoverInfo, stuckInfo, orderTimeline, HANDOVER_SECONDS, CANCEL_ACK_NOTE } from './handoverTiming.js';
 
 const t = (min, sec = 0) => new Date(Date.UTC(2026, 10, 17, 1, min, sec));
 const order = (over = {}) => ({
@@ -50,4 +50,18 @@ test('timeline reads like the reference: names, handover delay, delivered in N m
   assert.equal(ready.actor, 'Smashed Burger');
   assert.equal(ready.delay.label, 'Food handover delayed by');
   assert.equal(ready.delay.value, '1 min 6 secs');
+});
+
+test('the restaurant acknowledging an admin cancel shows as its own step', () => {
+    const t0 = new Date('2026-12-01T10:00:00Z');
+    const steps = orderTimeline({
+        createdAt: t0,
+        statusHistory: [
+            { to: 'cancelled_by_admin', byRole: 'ADMIN', at: new Date('2026-12-01T10:05:00Z'), note: 'customer was drunk' },
+            { to: 'cancelled_by_admin', byRole: 'RESTAURANT', at: new Date('2026-12-01T10:07:00Z'), note: CANCEL_ACK_NOTE },
+        ],
+    }, { restaurant: 'Zinger madness' }, new Date('2026-12-01T11:00:00Z'));
+    assert.deepEqual(steps.map((s) => s.label), ['Order placed', 'Cancelled by admin', 'Cancellation acknowledged by restaurant']);
+    assert.equal(steps[2].actor, 'Zinger madness');
+    assert.equal(steps[2].at, '2026-12-01T10:07:00.000Z');
 });

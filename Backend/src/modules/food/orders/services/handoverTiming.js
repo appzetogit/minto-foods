@@ -68,6 +68,9 @@ export const formatDuration = (seconds) => {
   return `${Math.floor(h / 24)} days ${h % 24} hr`;
 };
 
+/** Written by the restaurant app's cancellation-acknowledged call. */
+export const CANCEL_ACK_NOTE = 'Restaurant acknowledged the cancellation';
+
 const ACTOR = { USER: 'Customer', RESTAURANT: 'Restaurant', DELIVERY_PARTNER: 'Delivery partner', ADMIN: 'Admin', SYSTEM: 'System' };
 
 /**
@@ -87,6 +90,17 @@ export function orderTimeline(order, names = {}, now = new Date()) {
   const seen = new Set();
   for (const h of history) {
     const to = String(h?.to || '');
+    // The owner pressing OK on the "cancelled by admin" alarm: proof they saw it.
+    if (h?.note === CANCEL_ACK_NOTE) {
+      steps.push({
+        key: 'cancel_ack',
+        label: 'Cancellation acknowledged by restaurant',
+        at: at(h.at)?.toISOString() || null,
+        actor: restaurant || 'Restaurant',
+        note: 'Owner pressed "OK, got it" on the cancellation alert in the restaurant app',
+      });
+      continue;
+    }
     if (!to || seen.has(to)) continue;
     seen.add(to);
     const by = ACTOR[h.byRole] || '';

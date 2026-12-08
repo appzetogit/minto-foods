@@ -972,7 +972,8 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order, onChanged
                   .sort((a, b) => new Date(a.at || 0) - new Date(b.at || 0))
                   .map((entry, index, arr) => {
                     const isLast = index === arr.length - 1
-                    const isCancelled = String(entry.to || "").includes("cancel")
+                    const isAck = entry.note === "Restaurant acknowledged the cancellation"
+                    const isCancelled = !isAck && String(entry.to || "").includes("cancel")
                     return (
                       <div key={index} className="flex gap-3">
                         <div className="flex flex-col items-center">
@@ -982,7 +983,7 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order, onChanged
                         <div className={`flex-1 min-w-0 ${isLast ? "" : "pb-4"}`}>
                           <div className="flex justify-between items-start gap-2">
                             <p className={`text-sm font-semibold leading-tight ${isCancelled ? "text-rose-600" : "text-slate-900"}`}>
-                              {getTimelineStatusLabel(entry.to)}
+                              {isAck ? "Cancellation acknowledged by restaurant" : getTimelineStatusLabel(entry.to)}
                             </p>
                             <p className="text-xs text-slate-500 whitespace-nowrap">
                               {entry.at
