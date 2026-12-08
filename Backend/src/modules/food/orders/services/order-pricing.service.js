@@ -831,14 +831,24 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
       priorOrdersHere,
     });
 
+    // Part of the cart (dishes under a flash / Buy 1 Get 1 deal, or marked not
+    // eligible) does not count towards a coupon. Say so, or "Add ₹150 more"
+    // reads as wrong to someone whose cart is already well over the minimum.
+    const someExcluded = couponEligibleSubtotal < subtotal;
     if (verdict.ok && couponEligibleSubtotal <= 0) {
       couponError = {
         code: "NO_ELIGIBLE_ITEMS",
-        message: "Coupons do not apply to the items in your cart (deals and items not eligible for coupons).",
+        message: "The items in your cart are under a deal or not eligible for coupons. Add other items to use this coupon.",
       };
     } else if (verdict.ok) {
       discount = computeOfferDiscount(offer, couponEligibleSubtotal);
       appliedCoupon = { code: codeRaw, discount };
+    } else if (verdict.code === "min-order" && someExcluded) {
+      const short = Math.max(0, (Number(offer?.minOrderValue) || 0) - couponEligibleSubtotal);
+      couponError = {
+        code: verdict.code,
+        message: `Some items in your cart are under a deal and don't count for coupons. Add other items worth ₹${Math.ceil(short)} to use this coupon.`,
+      };
     } else {
       couponError = { code: verdict.code, message: verdict.message };
     }
