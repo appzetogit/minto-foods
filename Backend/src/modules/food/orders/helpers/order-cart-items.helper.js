@@ -117,6 +117,8 @@ export async function resolveOrderCartItems(restaurantId, rawItems = []) {
     const entry = {
       addonId: doc.id,
       name: String(published.name).trim(),
+      // The heading the kitchen sees it under ("Choose your drink").
+      group: String(doc.groupName || '').trim(),
       price: Number(published.price) || 0,
       priceByVariant: new Map(
         (doc.variantPrices || []).map((v) => [String(v.variantId), Number(v.price) || 0]),

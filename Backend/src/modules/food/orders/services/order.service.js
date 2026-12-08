@@ -1506,6 +1506,7 @@ export async function getOrderById(
   if (restaurantId) {
     const out = sanitizeOrderForRestaurant(order);
     out.finance = await buildRestaurantFinanceView(order);
+    await withItemDescriptions([out]);
     return out;
   }
 
@@ -2093,6 +2094,22 @@ export async function updateOrderInstructions(orderId, userId, instructions) {
 }
 
 // ----- Restaurant -----
+/**
+ * Each line's dish description from the menu (what is in the combo, platter
+ * or thali), so the kitchen can see it on the order. Current menu text, not a
+ * snapshot: lines carry none.
+ */
+async function withItemDescriptions(orders) {
+  const ids = [...new Set(orders.flatMap((o) => (o.items || []).map((i) => String(i.itemId || ''))))].filter(Boolean);
+  if (!ids.length) return orders;
+  const foods = await prisma.foodItem.findMany({ where: { id: { in: ids } }, select: { id: true, description: true } });
+  const byId = new Map(foods.map((f) => [f.id, String(f.description || '').trim()]));
+  for (const o of orders) {
+    o.items = (o.items || []).map((i) => ({ ...i, description: byId.get(String(i.itemId)) || '' }));
+  }
+  return orders;
+}
+
 export async function listOrdersRestaurant(restaurantId, query) {
   await expireUnacceptedOrders({ restaurantId: String(restaurantId) });
 
@@ -2196,6 +2213,7 @@ export async function listOrdersRestaurant(restaurantId, query) {
     return out;
   });
 
+  await withItemDescriptions(normalizedOrders);
   const paginated = buildPaginatedResult({ docs: normalizedOrders, total, page, limit });
   return {
     ...paginated,
