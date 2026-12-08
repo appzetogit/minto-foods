@@ -138,7 +138,7 @@ export const exportReportsToJSON = (data, filename = "report") => {
 
 // Specific export functions for Transaction Report
 export const exportTransactionReportToCSV = (transactions, filename = "transaction_report") => {
-  const headers = ["SI", "Order ID", "Restaurant", "Customer Name", "Total Item Amount", "Coupon Discount", "VAT/Tax", "Delivery Charge", "Platform Fee", "Order Amount"]
+  const headers = ["SI", "Order ID", "Restaurant", "Customer Name", "Total Item Amount", "Coupon Discount", "VAT/Tax", "Delivery Charge", "Platform Fee", "Order Amount", "Tip at Checkout", "Tip after Delivery", "Rider Trip Pay", "Rider Earning", "Restaurant Earning", "Admin Earning"]
   const rows = transactions.map((transaction, index) => [
     index + 1,
     transaction.orderId,
@@ -149,7 +149,13 @@ export const exportTransactionReportToCSV = (transactions, filename = "transacti
     transaction.vatTax.toFixed(2),
     transaction.deliveryCharge.toFixed(2),
     Number(transaction.platformFee || 0).toFixed(2),
-    transaction.orderAmount.toFixed(2)
+    transaction.orderAmount.toFixed(2),
+    Number(transaction.tipAtCheckout || 0).toFixed(2),
+    Number(transaction.tipAfterDelivery || 0).toFixed(2),
+    Number(transaction.riderTripPay || 0).toFixed(2),
+    Number(transaction.deliverymanEarning || 0).toFixed(2),
+    Number(transaction.restaurantEarning || 0).toFixed(2),
+    Number(transaction.adminEarning || 0).toFixed(2)
   ])
   
   const csvContent = [
@@ -169,7 +175,7 @@ export const exportTransactionReportToCSV = (transactions, filename = "transacti
 }
 
 export const exportTransactionReportToExcel = (transactions, filename = "transaction_report") => {
-  const headers = ["SI", "Order ID", "Restaurant", "Customer Name", "Total Item Amount", "Coupon Discount", "VAT/Tax", "Delivery Charge", "Platform Fee", "Order Amount"]
+  const headers = ["SI", "Order ID", "Restaurant", "Customer Name", "Total Item Amount", "Coupon Discount", "VAT/Tax", "Delivery Charge", "Platform Fee", "Order Amount", "Tip at Checkout", "Tip after Delivery", "Rider Trip Pay", "Rider Earning", "Restaurant Earning", "Admin Earning"]
   const rows = transactions.map((transaction, index) => [
     index + 1,
     transaction.orderId,
@@ -180,7 +186,13 @@ export const exportTransactionReportToExcel = (transactions, filename = "transac
     transaction.vatTax.toFixed(2),
     transaction.deliveryCharge.toFixed(2),
     Number(transaction.platformFee || 0).toFixed(2),
-    transaction.orderAmount.toFixed(2)
+    transaction.orderAmount.toFixed(2),
+    Number(transaction.tipAtCheckout || 0).toFixed(2),
+    Number(transaction.tipAfterDelivery || 0).toFixed(2),
+    Number(transaction.riderTripPay || 0).toFixed(2),
+    Number(transaction.deliverymanEarning || 0).toFixed(2),
+    Number(transaction.restaurantEarning || 0).toFixed(2),
+    Number(transaction.adminEarning || 0).toFixed(2)
   ])
 
   // Create HTML table for better Excel compatibility
@@ -222,7 +234,7 @@ export const exportTransactionReportToExcel = (transactions, filename = "transac
 }
 
 export const exportTransactionReportToPDF = (transactions, filename = "transaction_report") => {
-  const headers = ["SI", "Order ID", "Restaurant", "Customer Name", "Total Item Amount", "Coupon Discount", "VAT/Tax", "Delivery Charge", "Platform Fee", "Order Amount"]
+  const headers = ["SI", "Order ID", "Restaurant", "Customer Name", "Total Item Amount", "Coupon Discount", "VAT/Tax", "Delivery Charge", "Platform Fee", "Order Amount", "Tip at Checkout", "Tip after Delivery", "Rider Trip Pay", "Rider Earning", "Restaurant Earning", "Admin Earning"]
   
   let htmlContent = `
     <!DOCTYPE html>
@@ -260,6 +272,8 @@ export const exportTransactionReportToPDF = (transactions, filename = "transacti
               <td>₹${transaction.deliveryCharge.toFixed(2)}</td>
               <td>₹${Number(transaction.platformFee || 0).toFixed(2)}</td>
               <td>₹${transaction.orderAmount.toFixed(2)}</td>
+              ${["tipAtCheckout", "tipAfterDelivery", "riderTripPay", "deliverymanEarning", "restaurantEarning", "adminEarning"]
+                .map((k) => `<td>₹${Number(transaction[k] || 0).toFixed(2)}</td>`).join("")}
             </tr>
           `).join("")}
         </tbody>

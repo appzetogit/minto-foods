@@ -907,7 +907,10 @@ export default function TransactionReport() {
 
                 </div>
 
-                <p className="text-base font-bold text-orange-600">{formatCurrency(summary.deliverymanEarning)}</p>
+                <div className="text-right">
+                  <p className="text-base font-bold text-orange-600">{formatCurrency(summary.deliverymanEarning)}</p>
+                  {summary.tips > 0 && <p className="text-[10px] text-slate-500">incl. tips {formatCurrency(summary.tips)}</p>}
+                </div>
 
               </div>
 
@@ -1070,6 +1073,8 @@ export default function TransactionReport() {
 
                   <th className="px-1.5 py-1 text-left text-[8px] font-bold text-slate-700 uppercase tracking-wider" style={{ width: '9%' }}>Platform Fee</th>
 
+                  <th className="px-1.5 py-1 text-left text-[8px] font-bold text-slate-700 uppercase tracking-wider" style={{ width: '8%' }}>Rider Tip</th>
+
                   <th className="px-1.5 py-1 text-left text-[8px] font-bold text-slate-700 uppercase tracking-wider" style={{ width: '9%' }}>Order Amount</th>
 
                   {earningColumn ? (
@@ -1088,7 +1093,7 @@ export default function TransactionReport() {
 
                   <tr>
 
-                    <td colSpan={earningColumn ? 12 : 11} className="px-6 py-20 text-center">
+                    <td colSpan={earningColumn ? 13 : 12} className="px-6 py-20 text-center">
 
                       <div className="flex flex-col items-center justify-center">
 
@@ -1181,6 +1186,17 @@ export default function TransactionReport() {
                       </td>
 
                       <td className="px-1.5 py-1">
+                        <span className="text-[10px] text-slate-700">{formatFullCurrency(transaction.tip || 0)}</span>
+                        {transaction.tip > 0 && (
+                          <span className="block text-[9px] text-slate-500">
+                            {transaction.tipAtCheckout > 0 && `checkout ${formatFullCurrency(transaction.tipAtCheckout)}`}
+                            {transaction.tipAtCheckout > 0 && transaction.tipAfterDelivery > 0 && " · "}
+                            {transaction.tipAfterDelivery > 0 && `after delivery ${formatFullCurrency(transaction.tipAfterDelivery)}`}
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="px-1.5 py-1">
 
                         <span className="text-[10px] font-medium text-slate-900">{formatFullCurrency(transaction.orderAmount)}</span>
 
@@ -1189,6 +1205,13 @@ export default function TransactionReport() {
                       {earningColumn ? (
                         <td className="px-1.5 py-1">
                           <span className="text-[10px] font-semibold text-blue-700">{formatFullCurrency(Number(transaction[earningColumn.field]) || 0)}</span>
+                          {activeCard === "deliveryman" && (transaction.riderTripPay > 0 || transaction.tip > 0 || transaction.riderCancelPay > 0) && (
+                            <span className="block text-[9px] text-slate-500">
+                              {transaction.riderCancelPay > 0
+                                ? `cancel pay ${formatFullCurrency(transaction.riderCancelPay)}`
+                                : `trip ${formatFullCurrency(transaction.riderTripPay)} + tip ${formatFullCurrency(transaction.tip || 0)}`}
+                            </span>
+                          )}
                         </td>
                       ) : null}
 
