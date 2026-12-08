@@ -9,6 +9,7 @@ import {
 } from "../../../../core/notifications/firebase.service.js";
 import { getIO, rooms } from '../../../../config/socket.js';
 import { addOrderJob } from '../../../../queues/producers/order.producer.js';
+import { CANCEL_ACK_NOTE } from './handoverTiming.js';
 
 export function enqueueOrderEvent(action, payload = {}) {
   try {
@@ -450,9 +451,11 @@ export function normalizeOrderForClient(orderDoc) {
   const statusHistory = Array.isArray(order?.statusHistory)
     ? order.statusHistory
     : [];
+  // Not the restaurant's acknowledgement: it repeats the cancelled status, but
+  // the reason and who cancelled are on the cancellation itself.
   const cancellationEntry = [...statusHistory]
     .reverse()
-    .find((entry) => String(entry?.to || "").toLowerCase().includes("cancel"));
+    .find((entry) => String(entry?.to || "").toLowerCase().includes("cancel") && entry?.note !== CANCEL_ACK_NOTE);
   const cancellationReason =
     String(order?.cancellationReason || "").trim() ||
     String(cancellationEntry?.note || "").trim();
