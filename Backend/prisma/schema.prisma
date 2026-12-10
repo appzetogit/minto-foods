@@ -773,7 +773,7 @@ model FoodRestaurant {
 
   /// Manual Online/Offline toggle. false = force offline regardless of outlet timings.
   isAcceptingOrders    Boolean @default(true)
-  /// Taken offline by an admin: the restaurant app cannot turn it back on.
+  /// Taken offline by an admin (shown as such); the restaurant app can turn it back on unless rejected.
   offlineByAdmin    Boolean @default(false)
   /// Why the restaurant went offline ("Kitchen is full"), shown back to it.
   offlineReason     String  @default("")

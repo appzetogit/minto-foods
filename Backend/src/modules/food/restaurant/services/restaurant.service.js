@@ -1137,22 +1137,22 @@ export const updateRestaurantAcceptingOrders = async (restaurantId, isAcceptingO
     const scheduled = Boolean(from && from.getTime() > now);
     const reason = String(opts.offlineReason || '').trim().slice(0, 80);
 
-    // An admin took it offline (say its app was not working): only an admin
-    // puts it back.
+    // An admin's offline no longer locks the restaurant out; only a banned
+    // (rejected) restaurant is kept from coming back online.
     if (isAcceptingOrders) {
         const row = await prisma.foodRestaurant.findUnique({
             where: { id: String(restaurantId) },
-            select: { offlineByAdmin: true },
+            select: { status: true },
         });
-        if (row?.offlineByAdmin) {
-            throw new ValidationError('Minto has taken your restaurant offline. Please contact Minto support to go back online.');
+        if (row?.status === 'rejected') {
+            throw new ValidationError('Your restaurant has been blocked by Minto. Please contact Minto support.');
         }
     }
 
     // Offline = a manual force-offline. Online = clear the override and go back
     // to following the outlet timings.
     const data = isAcceptingOrders
-        ? { isAcceptingOrders: true, outsideHoursOverride: false, offlineReason: '', offlineFrom: null, offlineUntil: null }
+        ? { isAcceptingOrders: true, offlineByAdmin: false, outsideHoursOverride: false, offlineReason: '', offlineFrom: null, offlineUntil: null }
         : scheduled
             // A break later today: stay online until it starts.
             ? { offlineReason: reason, offlineFrom: from, offlineUntil: until }
