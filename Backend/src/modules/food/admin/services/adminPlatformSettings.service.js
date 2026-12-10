@@ -182,8 +182,28 @@ export async function upsertFeeSettings(body = {}) {
  * default, so the app never has to guess it.
  */
 export async function getPublicFeeSettings(zoneId = null) {
-    const [{ feeSettings }, limits] = await Promise.all([getFeeSettings(zoneId), loadOrderLimits()]);
-    return { feeSettings: { ...(feeSettings || {}), ...limits } };
+    // The fees are the ones the bill will charge: a zone's own value, or the
+    // default's where the zone left it blank (or has no row). The zone's raw
+    // row alone sent a blank Quick fee where the bill charged the default's
+    // ₹10, and the app's "+₹X" label never matched a zone's own ₹20 either.
+    const { loadActiveFeeSettings } = await import('../../orders/services/order-pricing.service.js');
+    const [{ feeSettings }, limits, charged] = await Promise.all([
+        getFeeSettings(zoneId),
+        loadOrderLimits(),
+        loadActiveFeeSettings(zoneId),
+    ]);
+    const num = (v) => (v === null || v === undefined ? null : Number(v));
+    return {
+        feeSettings: {
+            ...(feeSettings || {}),
+            deliveryFee: num(charged.deliveryFee),
+            platformFee: num(charged.platformFee),
+            quickDeliveryFee: num(charged.quickDeliveryFee),
+            gstRate: num(charged.gstRate),
+            deliveryFeeRanges: charged.deliveryFeeRanges || [],
+            ...limits,
+        },
+    };
 }
 
 // ─── Referral settings ───────────────────────────────────────────────────────
