@@ -2,6 +2,7 @@ import usePagedRows from "@food/components/admin/usePagedRows"
 import { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import { Check, ChevronDown, Search, X } from "lucide-react"
 import { adminAPI } from "@food/api"
+import { toast } from "sonner"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -244,6 +245,7 @@ export default function Coupons() {
     usageLimit: "",
     perUserLimit: "",
     isFirstOrderOnly: false,
+    isPrivate: false,
     adminBearPercentage: "100",
     restaurantBearPercentage: "0",
     category: "",
@@ -465,6 +467,7 @@ export default function Coupons() {
       usageLimit: "",
       perUserLimit: "",
       isFirstOrderOnly: false,
+      isPrivate: false,
       adminBearPercentage: "100",
       restaurantBearPercentage: "0",
       category: "",
@@ -518,6 +521,7 @@ export default function Coupons() {
         usageLimit: formData.usageLimit !== "" ? Number(formData.usageLimit) : undefined,
         perUserLimit: formData.perUserLimit !== "" ? Number(formData.perUserLimit) : undefined,
         isFirstOrderOnly: Boolean(formData.isFirstOrderOnly),
+        isPublic: !formData.isPrivate,
         adminBearPercentage: Number(formData.adminBearPercentage),
         restaurantBearPercentage: Number(formData.restaurantBearPercentage),
         category: formData.category || null,
@@ -552,6 +556,16 @@ export default function Coupons() {
       debugError("Error updating cart visibility:", err)
     } finally {
       setUpdatingCartVisibility((prev) => ({ ...prev, [key]: false }))
+    }
+  }
+
+  const handleTogglePublic = async (offerId, isPublic) => {
+    try {
+      await adminAPI.updateAdminOfferPublic(offerId, isPublic)
+      setOffers((prev) => prev.map((o) => (o.offerId === offerId ? { ...o, isPublic } : o)))
+      toast.success(isPublic ? "Code is visible to customers again" : "Code is now private: it works only when typed")
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Failed to update the code")
     }
   }
 
@@ -802,6 +816,20 @@ export default function Coupons() {
                 <label htmlFor="isFirstOrderOnly" className="text-sm text-slate-700">First order only</label>
               </div>
 
+              <div className="flex items-start gap-2">
+                <input
+                  id="isPrivate"
+                  type="checkbox"
+                  checked={formData.isPrivate}
+                  onChange={(e) => handleFormChange("isPrivate", e.target.checked)}
+                  className="h-4 w-4 mt-0.5"
+                />
+                <label htmlFor="isPrivate" className="text-sm text-slate-700">
+                  Private code (influencer / referral)
+                  <span className="block text-xs text-slate-500">Not shown on any restaurant, offers or cart page. Works only when the customer types it, e.g. DHRUV100.</span>
+                </label>
+              </div>
+
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Category</label>
                 <select
@@ -951,6 +979,14 @@ export default function Coupons() {
                         <span className="text-sm font-mono font-semibold text-blue-600 bg-blue-50 px-2 py-1 rounded whitespace-nowrap">
                           {offer.couponCode}
                         </span>
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePublic(offer.offerId, offer.isPublic === false)}
+                          title={offer.isPublic === false ? "Hidden from customers; works only when typed. Click to show it." : "Shown to customers. Click to make it a private (influencer) code."}
+                          className={`ml-2 px-1.5 py-0.5 rounded text-[10px] font-bold ${offer.isPublic === false ? "bg-purple-100 text-purple-700" : "bg-slate-100 text-slate-500"}`}
+                        >
+                          {offer.isPublic === false ? "PRIVATE" : "PUBLIC"}
+                        </button>
                         <select
                           value={offer.category || ""}
                           onChange={(e) => handleCategoryChange(offer.offerId, e.target.value)}

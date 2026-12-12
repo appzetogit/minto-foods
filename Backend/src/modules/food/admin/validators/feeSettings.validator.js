@@ -67,6 +67,7 @@ const feeSettingsUpsertSchema = z.object({
     // Order limits for every zone (saved on the default row only): COD below
     // this total (null = ₹2000, 0 = no limit), and the most of one dish.
     codMaxOrderValue: bounded('Cash on Delivery limit', MAX_AMOUNT).nullable().optional(),
+    freeBaseDeliveryAbove: bounded('Free delivery above', MAX_AMOUNT).nullable().optional(),
     maxItemQuantity: z.number({ invalid_type_error: 'Max quantity per item must be a number' })
         .int('Max quantity per item must be a whole number')
         .min(1, 'Max quantity per item must be at least 1')
@@ -131,6 +132,12 @@ export const validateFeeSettingsUpsertDto = (body) => {
                 ? null
                 : body?.roadDistanceCapFactor !== undefined
                     ? Number(body.roadDistanceCapFactor)
+                    : undefined,
+        freeBaseDeliveryAbove:
+            body?.freeBaseDeliveryAbove === null || body?.freeBaseDeliveryAbove === ''
+                ? null
+                : body?.freeBaseDeliveryAbove !== undefined
+                    ? Number(body.freeBaseDeliveryAbove)
                     : undefined,
         codMaxOrderValue:
             body?.codMaxOrderValue === null || body?.codMaxOrderValue === ''

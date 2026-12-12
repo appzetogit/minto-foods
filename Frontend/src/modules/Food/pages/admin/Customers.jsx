@@ -47,6 +47,8 @@ export default function Customers() {
   const [userDetails, setUserDetails] = useState(null)
   const [loadingDetails, setLoadingDetails] = useState(false)
   const [showUserDetails, setShowUserDetails] = useState(false)
+  const [codReason, setCodReason] = useState("")
+  const [codSaving, setCodSaving] = useState(false)
   // Two copies on purpose. The controls edit `draft`; only Apply Filters copies
   // it into `filters`, which is what the fetch below watches.
   //
@@ -195,7 +197,36 @@ export default function Customers() {
     }
   }
 
+  // Defaulters: COD off for this one customer, with the reason on record.
+  // Online payment still works, and so does the rest of the account.
+  const handleCodBlock = async (blocked) => {
+    const id = userDetails?.id || userDetails?._id || selectedCustomer
+    if (blocked && !codReason.trim()) {
+      toast.error("Write the reason for blocking COD")
+      return
+    }
+    setCodSaving(true)
+    try {
+      const res = await adminAPI.updateCustomerCodBlock(id, blocked, codReason.trim())
+      const c = res?.data?.data?.customer || res?.data?.customer || {}
+      const patch = {
+        codBlocked: c.codBlocked ?? blocked,
+        codBlockedReason: c.codBlockedReason ?? (blocked ? codReason.trim() : ""),
+        codBlockedAt: c.codBlockedAt ?? (blocked ? new Date().toISOString() : null),
+      }
+      setUserDetails((u) => ({ ...u, ...patch }))
+      setCustomers((rows) => rows.map((r) => ((r._id || r.id) === id ? { ...r, ...patch } : r)))
+      setCodReason("")
+      toast.success(blocked ? "COD blocked for this customer" : "COD allowed again")
+    } catch (error) {
+      toast.error(error?.response?.data?.message || "Failed to update COD")
+    } finally {
+      setCodSaving(false)
+    }
+  }
+
   const handleViewDetails = async (customerId) => {
+    setCodReason("")
     try {
       setLoadingDetails(true)
       setShowUserDetails(true)
@@ -530,6 +561,14 @@ export default function Customers() {
                           >
                             {customer.name}
                           </span>
+                          {customer.codBlocked && (
+                            <span
+                              className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-red-100 text-red-700"
+                              title={customer.codBlockedReason}
+                            >
+                              COD BLOCKED
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="px-6 py-4">
@@ -677,6 +716,52 @@ export default function Customers() {
                     </div>
                   </div>
                 </div>
+              </div>
+
+              {/* Cash on delivery block (defaulters) */}
+              <div className={`rounded-xl p-4 border ${userDetails.codBlocked ? "bg-red-50 border-red-200" : "bg-slate-50 border-slate-200"}`}>
+                <div className="flex items-center justify-between gap-3 mb-2">
+                  <h4 className="text-sm font-bold text-slate-900">Cash on delivery</h4>
+                  <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${userDetails.codBlocked ? "bg-red-100 text-red-700" : "bg-green-100 text-green-700"}`}>
+                    {userDetails.codBlocked ? "Blocked" : "Allowed"}
+                  </span>
+                </div>
+                {userDetails.codBlocked ? (
+                  <>
+                    <p className="text-sm text-slate-700"><span className="font-semibold">Reason:</span> {userDetails.codBlockedReason || "-"}</p>
+                    {userDetails.codBlockedAt && (
+                      <p className="text-xs text-slate-500 mt-1">Blocked on {formatDateTime(userDetails.codBlockedAt)}</p>
+                    )}
+                    <button
+                      type="button"
+                      disabled={codSaving}
+                      onClick={() => handleCodBlock(false)}
+                      className="mt-3 px-3 py-1.5 rounded-lg text-sm font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                    >
+                      {codSaving ? "Saving..." : "Allow COD again"}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-xs text-slate-500 mb-2">The customer can still order and pay online; only cash on delivery is refused.</p>
+                    <textarea
+                      value={codReason}
+                      onChange={(e) => setCodReason(e.target.value)}
+                      maxLength={300}
+                      rows={2}
+                      placeholder="Reason (required), e.g. refused 3 COD orders at the door"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+                    />
+                    <button
+                      type="button"
+                      disabled={codSaving || !codReason.trim()}
+                      onClick={() => handleCodBlock(true)}
+                      className="mt-2 px-3 py-1.5 rounded-lg text-sm font-semibold bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
+                    >
+                      {codSaving ? "Saving..." : "Block COD"}
+                    </button>
+                  </>
+                )}
               </div>
 
               {/* Statistics Section */}
