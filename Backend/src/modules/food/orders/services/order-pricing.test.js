@@ -196,3 +196,24 @@ test('the fee follows the band exactly, and says which band priced it', () => {
     assert.equal(surged.deliveryFee, 25);
     assert.equal(surged.band.surgeFee, 15);
 });
+
+test('free delivery above ₹199 waives only the band base, not the per-km part', () => {
+    const card = {
+        freeBaseDeliveryAbove: 199,
+        deliveryFeeRanges: [
+            { min: 0, max: 3, fee: 30 },
+            { min: 3, max: 15, fee: 30, feePerKm: 8 },
+        ],
+    };
+    // Below the threshold: the normal rate card.
+    assert.equal(resolveUserDeliveryFee(card, { subtotal: 150, distanceKm: 5 }).deliveryFee, 46);
+    // At/above: base waived. Within the base distance it is free…
+    const near = resolveUserDeliveryFee(card, { subtotal: 199, distanceKm: 2 });
+    assert.equal(near.deliveryFee, 0);
+    assert.equal(near.source, 'free_base_delivery');
+    // …and past it only the extra km are charged (2 km x ₹8).
+    assert.equal(resolveUserDeliveryFee(card, { subtotal: 250, distanceKm: 5 }).deliveryFee, 16);
+    // Off (null / 0) changes nothing.
+    assert.equal(resolveUserDeliveryFee({ ...card, freeBaseDeliveryAbove: 0 }, { subtotal: 999, distanceKm: 2 }).deliveryFee, 30);
+    assert.equal(resolveUserDeliveryFee({ ...card, freeBaseDeliveryAbove: null }, { subtotal: 999, distanceKm: 2 }).deliveryFee, 30);
+});
