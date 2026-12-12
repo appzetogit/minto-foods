@@ -3,6 +3,7 @@ import { isId } from '../../../../utils/helpers.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import { recordTransaction } from '../../../../core/payments/transaction.service.js';
 import { parseDayBound } from '../../../../utils/timezone.js';
+import { riderCode } from '../../delivery/utils/riderCode.js';
 
 /**
  * Withdrawal approvals, extracted from admin.service.js.
@@ -60,9 +61,7 @@ const serializeDeliveryWithdrawal = (w) => ({
     amount: Number(w.amount),
     deliveryName: w.deliveryPartner?.name || 'N/A',
     deliveryPhone: w.deliveryPartner?.phone || 'N/A',
-    // Mongo carried a stored `profilePartnerId` code; the schema has no such
-    // column, so it is derived from the id exactly as the restaurant one is.
-    deliveryIdString: w.deliveryPartner ? `DEL${w.deliveryPartner.id.slice(-6).padStart(6, '0')}` : 'N/A',
+    deliveryIdString: riderCode(w.deliveryPartner) || 'N/A',
     status: titleCase(w.status),
 });
 

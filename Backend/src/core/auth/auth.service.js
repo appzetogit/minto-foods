@@ -27,6 +27,7 @@ import {
   replaceFirebaseDeviceToken,
   upsertFirebaseDeviceToken,
 } from "../notifications/firebase.service.js";
+import { riderCode } from '../../modules/food/delivery/utils/riderCode.js';
 
 const ROLES = {
   USER: "USER",
@@ -813,9 +814,9 @@ export const getProfile = async (userId, role) => {
     case ROLES.DELIVERY_PARTNER: {
       const partner = await prisma.foodDeliveryPartner.findUnique({ where: { id } });
       if (!partner) break;
-      const deliveryId = partner._id
-        ? `DP-${partner._id.toString().slice(-8).toUpperCase()}`
-        : null;
+      // Readable ID from name + number (AR742089); `_id` never existed on
+      // Prisma rows, so this used to be null.
+      const deliveryId = riderCode(partner);
       profile = {
         ...partner,
         email: partner.email || null,

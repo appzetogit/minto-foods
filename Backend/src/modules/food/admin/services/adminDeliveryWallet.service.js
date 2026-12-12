@@ -3,6 +3,7 @@ import { isId } from '../../../../utils/helpers.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import { getBulkDeliveryPartnerStats } from './adminDeliveryPartner.service.js';
 import { ensureWallet, recordTransaction } from '../../../../core/payments/transaction.service.js';
+import { riderCode } from '../../delivery/utils/riderCode.js';
 
 /**
  * Rider wallets and cash settlements, extracted from admin.service.js.
@@ -48,7 +49,7 @@ export async function getDeliveryWallets(query = {}) {
             walletId: p.id,
             deliveryId: p.id,
             name: p.name,
-            deliveryIdString: p.phone,
+            deliveryIdString: riderCode(p) || p.phone,
             pocketBalance: stats.pocketBalance || 0,
             // How much more COD this rider may take before they must settle up.
             remainingCashLimit: Math.max(0, globalLimit - cashInHand),
@@ -174,7 +175,7 @@ export async function getCashLimitSettlements(query = {}) {
         createdAt: d.createdAt,
         deliveryId: d.deliveryPartner?.id || d.deliveryPartnerId,
         deliveryName: d.deliveryPartner?.name || 'N/A',
-        deliveryIdString: d.deliveryPartner?.phone || 'N/A',
+        deliveryIdString: riderCode(d.deliveryPartner) || 'N/A',
         amount: Number(d.amount || 0),
         status: d.status,
         razorpayPaymentId: d.razorpayPaymentId || '-',

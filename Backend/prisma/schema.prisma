@@ -1009,6 +1009,9 @@ model FoodDeliveryPartner {
   upiQrCode             String?
 
   availabilityStatus AvailabilityStatus @default(offline)
+  /// When the rider paused new order requests from a trip. Holds only while
+  /// they still carry an order they had accepted by then (riderPause.js).
+  newOrdersPausedAt  DateTime?
 
   lastLocation   Unsupported("geography(Point, 4326)")?
   lastLat        Float?

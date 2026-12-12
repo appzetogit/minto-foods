@@ -10,6 +10,7 @@ import {
   riderContact,
   buildOrderIdentityFilter,
   getBusyDeliveryPartnerIds,
+  getPausedDeliveryPartnerIds,
   notifyOwnersActionableAlert,
   notifyOwnersSafely,
   TERMINAL_ORDER_STATUSES,
@@ -717,9 +718,11 @@ export async function tryAutoAssign(orderId, options = {}) {
     // limit -- unless the dispatchers have stopped multi-orders.
     const dispatchSettings = await getDispatchSettings();
     const orderCap = dispatchSettings.multiOrderEnabled ? dispatchSettings.maxActiveOrdersPerRider : 1;
-    const [busy, holdingOffer] = await Promise.all([
+    const [busy, holdingOffer, paused] = await Promise.all([
       getBusyDeliveryPartnerIds(candidateIds, orderCap),
       getRidersHoldingAnOffer(id, windowMs, candidateIds),
+      // Riders who asked for no new orders while finishing their trip.
+      getPausedDeliveryPartnerIds(candidateIds),
     ]);
     // Riders at their cash ceiling are skipped for cash-collect orders only.
     const cashBlocked = orderCollectsCash(order)
@@ -734,7 +737,7 @@ export async function tryAutoAssign(orderId, options = {}) {
     // Nearest first (listNearbyOnlineDeliveryPartners sorts by distance).
     const free = partners.filter((p) => {
       const key = String(p.partnerId);
-      return !neverAgain.has(key) && !busy.has(key) && !holdingOffer.has(key) && !cashBlocked.has(key);
+      return !neverAgain.has(key) && !busy.has(key) && !holdingOffer.has(key) && !cashBlocked.has(key) && !paused.has(key);
     });
     // Free riders near the restaurant first; multi-orders only in a shortage
     // and only along the way (multiOrderRules.js).
