@@ -5,6 +5,7 @@ import { sendNotificationToOwner } from '../../../../core/notifications/firebase
 import { getRestaurantSubscriptionSettings } from './adminSettings.service.js';
 import { getAdminRestaurantSubscriptionHistory as historyFromRestaurant } from '../../restaurant/services/subscriptionHistory.service.js';
 import { logger } from '../../../../utils/logger.js';
+import { riderCode } from '../../delivery/utils/riderCode.js';
 
 /**
  * Rider support tickets, bonus history, reviews and the subscription pricing
@@ -250,7 +251,7 @@ export async function getDeliveryPartnerBonusTransactions(query = {}) {
         sl: skip + index + 1,
         transactionId: t.transactionId,
         deliveryPartnerId: t.deliveryPartnerId,
-        deliveryId: t.deliveryPartnerId ? `DP-${t.deliveryPartnerId.slice(-8).toUpperCase()}` : null,
+        deliveryId: riderCode(t.deliveryPartner),
         deliveryman: t.deliveryPartner?.name || '',
         // Decimal, so it would otherwise reach the admin table as a string.
         amount: Number(t.amount),

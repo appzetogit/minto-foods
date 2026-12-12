@@ -4,6 +4,7 @@ import { isId } from '../../../../utils/helpers.js';
 import { NotFoundError, ValidationError } from '../../../../core/auth/errors.js';
 import { logger } from '../../../../utils/logger.js';
 import { getRiderActiveOrderSummary, riderMultiOrderFields } from '../../orders/services/order.helpers.js';
+import { riderCode } from '../../delivery/utils/riderCode.js';
 
 /**
  * The admin delivery-partner list and its money summary, extracted from
@@ -190,7 +191,7 @@ const serializePartner = (doc, stats = {}, sl = 0) => {
         name: doc.name || '',
         email: doc.email || '',
         phone: doc.phone || '',
-        deliveryId: doc.id ? `DP-${doc.id.slice(-8).toUpperCase()}` : null,
+        deliveryId: riderCode(doc),
         zone: doc.zone?.name || doc.city || doc.state || doc.address || '',
         zoneId: doc.zoneId || null,
         zoneName: doc.zone?.name || '',
@@ -245,6 +246,15 @@ const searchWhere = (search) => {
     const term = typeof search === 'string' ? search.trim() : '';
     if (!term) return {};
     const contains = { contains: term, mode: 'insensitive' };
+    // A rider ID (AR742089): the name starting with those letters and the
+    // number starting with those digits.
+    const code = /^([a-z]{2})(\d{6})$/i.exec(term);
+    if (code) {
+        return {
+            name: { startsWith: code[1], mode: 'insensitive' },
+            phone: { contains: code[2] },
+        };
+    }
     return {
         OR: [
             { name: contains }, { phone: contains }, { email: contains },

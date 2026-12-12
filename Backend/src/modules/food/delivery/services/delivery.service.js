@@ -7,7 +7,7 @@ import { upsertFirebaseDeviceToken } from '../../../../core/notifications/fireba
 import { logger } from '../../../../utils/logger.js';
 import { collectDynamicRegistration } from './driverRegistrationField.service.js';
 import { saveRiderActiveOrdersPosition } from './riderPosition.service.js';
-import { TERMINAL_ORDER_STATUSES } from '../../orders/services/order.helpers.js';
+import { TERMINAL_ORDER_STATUSES, getPausedDeliveryPartnerIds } from '../../orders/services/order.helpers.js';
 
 const num = (v) => Number(v) || 0;
 
@@ -551,6 +551,39 @@ export const updateDeliveryAvailability = async (userId, payload) => {
     });
 
     return { availabilityStatus: updated.availabilityStatus };
+};
+
+/** Whether new order requests are paused for this rider right now. */
+export const getNewOrdersPause = async (userId) => {
+    const partner = await requirePartner(userId);
+    const paused = (await getPausedDeliveryPartnerIds([partner.id])).has(partner.id);
+    return { paused };
+};
+
+/**
+ * Pause or resume new order requests. Only while on a delivery: a free rider
+ * who wants no orders goes offline instead. The pause ends by itself when the
+ * current orders are done (getPausedDeliveryPartnerIds).
+ */
+export const setNewOrdersPause = async (userId, payload = {}) => {
+    const partner = await requirePartner(userId);
+    const paused = payload?.paused === true || payload?.paused === 'true';
+    if (paused) {
+        const onTrip = await prisma.foodOrder.findFirst({
+            where: {
+                dispatchDeliveryPartnerId: partner.id,
+                dispatchStatus: 'accepted',
+                orderStatus: { notIn: TERMINAL_ORDER_STATUSES },
+            },
+            select: { id: true },
+        });
+        if (!onTrip) throw new ValidationError('You can pause new orders only while you are on a delivery. Go offline instead.');
+    }
+    await prisma.foodDeliveryPartner.update({
+        where: { id: partner.id },
+        data: { newOrdersPausedAt: paused ? new Date() : null },
+    });
+    return { paused };
 };
 
 // ----- Delivery partner wallet (Pocket / requests page) -----

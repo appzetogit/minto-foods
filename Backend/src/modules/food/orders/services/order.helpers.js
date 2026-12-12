@@ -345,6 +345,36 @@ export async function getBusyDeliveryPartnerIds(partnerIds = null, maxActive = 1
   return new Set([...counts].filter(([, count]) => count >= cap).map(([id]) => id));
 }
 
+/**
+ * Riders who paused new order requests while on a trip. A pause covers the
+ * orders the rider already had when they paused; once those are delivered or
+ * cancelled it lapses by itself, so a rider never stays hidden from dispatch
+ * because they forgot to resume.
+ */
+export async function getPausedDeliveryPartnerIds(partnerIds = []) {
+  const ids = [...new Set((partnerIds || []).map(String))];
+  if (!ids.length) return new Set();
+  const paused = await prisma.foodDeliveryPartner.findMany({
+    where: { id: { in: ids }, newOrdersPausedAt: { not: null } },
+    select: { id: true, newOrdersPausedAt: true },
+  });
+  if (!paused.length) return new Set();
+  const pausedAt = new Map(paused.map((p) => [p.id, p.newOrdersPausedAt]));
+  const orders = await prisma.foodOrder.findMany({
+    where: {
+      dispatchDeliveryPartnerId: { in: [...pausedAt.keys()] },
+      dispatchStatus: "accepted",
+      orderStatus: { notIn: TERMINAL_ORDER_STATUSES },
+    },
+    select: { dispatchDeliveryPartnerId: true, dispatchAcceptedAt: true },
+  });
+  return new Set(
+    orders
+      .filter((o) => !o.dispatchAcceptedAt || o.dispatchAcceptedAt <= pausedAt.get(o.dispatchDeliveryPartnerId))
+      .map((o) => String(o.dispatchDeliveryPartnerId)),
+  );
+}
+
 /** Accepts either a raw order id or the display id ("FOD-…"). */
 export function buildOrderIdentityFilter(orderIdOrDisplayId) {
   const raw = String(orderIdOrDisplayId || "").trim();
