@@ -109,10 +109,15 @@ export const addAddress = async (userId, dto) => {
     const duplicate = await findDuplicateAddress(user.id, dto);
     if (duplicate) {
         // The same place saved again under a new name keeps the new name.
+        // So does a new receiver: the office address saved again with the desk's number.
+        const data = {};
         const name = toCustomLabel(dto);
-        if (name && name !== duplicate.customLabel) {
-            const renamed = await prisma.userAddress.update({ where: { id: duplicate.id }, data: { customLabel: name } });
-            return { address: normalizeDeliveryAddress(renamed) };
+        if (name && name !== duplicate.customLabel) data.customLabel = name;
+        if (dto.contactName !== undefined && dto.contactName !== duplicate.contactName) data.contactName = dto.contactName;
+        if (dto.phone !== undefined && dto.phone !== duplicate.phone) data.phone = dto.phone;
+        if (Object.keys(data).length) {
+            const updated = await prisma.userAddress.update({ where: { id: duplicate.id }, data });
+            return { address: normalizeDeliveryAddress(updated) };
         }
         return { address: normalizeDeliveryAddress(duplicate) };
     }
@@ -128,6 +133,7 @@ export const addAddress = async (userId, dto) => {
             state: dto.state,
             zipCode: dto.zipCode || '',
             phone: dto.phone || '',
+            contactName: dto.contactName || '',
             ...coords(dto),
             // The first address a customer saves becomes their default.
             isDefault: existingDefault === 0,
@@ -161,6 +167,7 @@ export const updateAddress = async (userId, addressId, dto) => {
     if (dto.state !== undefined) data.state = dto.state;
     if (dto.zipCode !== undefined) data.zipCode = dto.zipCode || '';
     if (dto.phone !== undefined) data.phone = dto.phone || '';
+    if (dto.contactName !== undefined) data.contactName = dto.contactName || '';
     Object.assign(data, coords(dto));
 
     const address = await prisma.userAddress.update({ where: { id: existing.id }, data });

@@ -650,6 +650,9 @@ model UserAddress {
   city              String
   state             String
   zipCode           String       @default("")
+  /// Who receives orders here when it is not the account holder (an office
+  /// desk, a parent). Empty = the account's own name and phone.
+  contactName       String       @default("") @db.VarChar(60)
   phone             String       @default("")
 
   /// Read lat/lng; the geography column is trigger-maintained for GIST queries.
