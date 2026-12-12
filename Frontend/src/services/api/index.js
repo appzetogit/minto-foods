@@ -865,6 +865,13 @@ export const adminAPI = {
       { isActive: isActive !== false },
       { contextModule: "admin" },
     ),
+  /** Stop (or allow again) cash on delivery for one customer; a reason is required to block. */
+  updateCustomerCodBlock: (id, blocked, reason = "") =>
+    apiClient.patch(
+      `/food/admin/customers/${String(id)}/cod-block`,
+      { blocked: blocked === true, reason },
+      { contextModule: "admin" },
+    ),
   /** Orders (admin) – list, get by id, assign delivery partner */
   getOrders: (() => {
     const inFlight = new Map();
@@ -1074,6 +1081,13 @@ export const adminAPI = {
     apiClient.patch(
       `/food/admin/offers/${String(offerId)}/cart-visibility`,
       { itemId: String(itemId), showInCart: Boolean(showInCart) },
+      { contextModule: "admin" },
+    ),
+  /** Private codes (influencer/referral) never appear in any list; they work only when typed. */
+  updateAdminOfferPublic: (offerId, isPublic) =>
+    apiClient.patch(
+      `/food/admin/offers/${String(offerId)}/public`,
+      { isPublic: isPublic !== false },
       { contextModule: "admin" },
     ),
   deleteAdminOffer: (offerId) =>

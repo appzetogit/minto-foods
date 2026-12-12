@@ -154,6 +154,9 @@ export const codMessage = (reason, { required = 1, delivered = 0 } = {}) => {
     if (reason === 'zone-off') {
         return 'Cash on delivery is not available in this area. Please pay online.';
     }
+    if (reason === 'user-blocked') {
+        return 'Cash on delivery is not available on your account. Please pay online.';
+    }
     return 'Cash on Delivery is no longer available. Please pay online.';
 };
 
@@ -183,6 +186,18 @@ export async function isCodAvailable({ userId, zoneId }) {
     // moment the switch exists for.
     if (!(await resolvePlatformCodEnabled())) {
         return { allowed: false, reason: 'platform-off', message: codMessage('platform-off') };
+    }
+
+    // Admin blacklisted this customer for COD (a defaulter). The reason stays
+    // with the admin; the customer is only told to pay online.
+    if (userId) {
+        const user = await prisma.foodUser.findUnique({
+            where: { id: String(userId) },
+            select: { codBlocked: true },
+        });
+        if (user?.codBlocked) {
+            return { allowed: false, reason: 'user-blocked', message: codMessage('user-blocked') };
+        }
     }
 
     const zone = zoneId

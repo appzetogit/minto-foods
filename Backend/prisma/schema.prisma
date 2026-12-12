@@ -601,6 +601,11 @@ model FoodUser {
 
   isVerified Boolean @default(false)
   isActive   Boolean @default(true)
+  /// Admin blacklist for cash on delivery (defaulters). Online payment still
+  /// works; checkout greys COD out and order placement refuses it.
+  codBlocked       Boolean   @default(false)
+  codBlockedReason String    @default("") @db.VarChar(300)
+  codBlockedAt     DateTime?
 
   /// Set when the owner deleted their account from the app. The row is kept
   /// (orders, payouts and invoices point at it) but can no longer sign in.
@@ -2397,6 +2402,9 @@ model FoodOffer {
 
   status     OfferStatus @default(active)
   showInCart Boolean     @default(true)
+  /// False = a private code (influencer / referral, e.g. DHRUV100): listed
+  /// nowhere in the apps or website, but redeemable when typed.
+  isPublic   Boolean     @default(true)
   /// bank | free_delivery | new_user | top_brands | combo, for the app's category chips.
   category   String?     @db.VarChar(30)
 
@@ -2533,6 +2541,10 @@ model FoodFeeSettings {
 
   /// Cash on delivery only below this order total. Null = ₹2000, 0 = no limit.
   codMaxOrderValue Decimal? @db.Decimal(14, 2)
+  /// Free delivery campaign: at or above this item total the distance band's
+  /// base fee is waived; the per-km part beyond the band start is still
+  /// charged. Per zone (a zone row's own value only). Null/0 = off.
+  freeBaseDeliveryAbove Decimal? @db.Decimal(14, 2)
   /// The most of one dish a customer may order.
   maxItemQuantity  Int      @default(50)
 

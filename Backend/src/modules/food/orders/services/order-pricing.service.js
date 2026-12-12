@@ -449,6 +449,9 @@ export async function loadActiveFeeSettings(zoneId = null) {
     deliveryFeeGstRate: inherit('deliveryFeeGstRate'),
     deliveryDistanceMode: inherit('deliveryDistanceMode'),
     roadDistanceCapFactor: inherit('roadDistanceCapFactor'),
+    // Set on the global row it runs in every zone; a zone row's own value
+    // overrides it there (0 switches it off for that zone).
+    freeBaseDeliveryAbove: inherit('freeBaseDeliveryAbove'),
     deliveryFeeRanges: ranges,
     /// Rupees the running surge adds to a charged delivery fee. 0 when nothing
     /// is running, which is the normal state.
@@ -495,6 +498,18 @@ export function resolveSurgeFee(rules = [], at = new Date()) {
   return live.reduce((most, rule) => Math.max(most, Number(rule.surgeFee) || 0), 0);
 }
 
+/**
+ * "Free delivery above ₹199": at or above the campaign's item total the
+ * band's base fee is waived and only the per-km part past the band start is
+ * charged (₹30 up to 3 km + ₹8/km → free up to 3 km, ₹16 at 5 km). Surge, if
+ * one runs, is still added on top by the caller.
+ */
+export function waiveBaseFee(fee, band, feeSettings = {}, subtotal = 0) {
+  const above = Number(feeSettings.freeBaseDeliveryAbove);
+  if (!(above > 0) || !(Number(subtotal) >= above) || !band) return { fee, waived: false };
+  return { fee: Math.max(0, Math.round((fee - Number(band.fee || 0)) * 100) / 100), waived: true };
+}
+
 export function resolveUserDeliveryFee(
   feeSettings = {},
   { subtotal = 0, distanceKm = null, freeDeliveryAbove = null } = {},
@@ -524,10 +539,11 @@ export function resolveUserDeliveryFee(
     const band = findFeeRange(ranges, distanceKm);
     const matchedFee = band ? bandFee(band, distanceKm) : null;
     if (Number.isFinite(matchedFee)) {
+      const campaign = waiveBaseFee(matchedFee, band, feeSettings, subtotal);
       return {
-        deliveryFee: rupee(withSurge(matchedFee, feeSettings)),
+        deliveryFee: rupee(withSurge(campaign.fee, feeSettings)),
         distanceKm: Number(distanceKm.toFixed(2)),
-        source: 'distance',
+        source: campaign.waived ? 'free_base_delivery' : 'distance',
         band: bandDetails(band, feeSettings),
       };
     }
@@ -540,10 +556,11 @@ export function resolveUserDeliveryFee(
       const widest = [...deliveryFeeBands(feeSettings)]
         .sort((a, b) => Number(a?.max ?? 0) - Number(b?.max ?? 0))
         .pop();
+      const campaign = waiveBaseFee(overRangeFee, widest, feeSettings, subtotal);
       return {
-        deliveryFee: rupee(withSurge(overRangeFee, feeSettings)),
+        deliveryFee: rupee(withSurge(campaign.fee, feeSettings)),
         distanceKm: Number(distanceKm.toFixed(2)),
-        source: 'distance_over_range',
+        source: campaign.waived ? 'free_base_delivery' : 'distance_over_range',
         band: bandDetails(widest, feeSettings),
       };
     }

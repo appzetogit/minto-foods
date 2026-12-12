@@ -191,6 +191,9 @@ const buildActivePublicOfferFilter = (now = new Date()) => {
     return {
         status: 'active',
         showInCart: true,
+        // Private codes (influencer / referral) are never listed; they work
+        // only when typed — offerRules does not look at this flag.
+        isPublic: true,
         AND: [
             { OR: [{ startDate: null }, { startDate: { lte: now } }] },
             { OR: [{ endDate: null }, { endDate: { gte: startOfToday } }] },
