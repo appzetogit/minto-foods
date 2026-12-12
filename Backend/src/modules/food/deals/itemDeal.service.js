@@ -88,8 +88,8 @@ export async function liveDealsByItem(restaurantIds, at = new Date()) {
 
 /**
  * Dishes with their live deals applied, at the restaurant's own prices:
- * a flash deal lowers `price` (and every variant's) and keeps the old price
- * as `otherPrice` for the strikethrough; each dish gets `deal` (for the badge
+ * a flash deal lowers `price` (and every variant's) and keeps the pre-deal
+ * price as `otherPrice` for the strikethrough; each dish gets `deal` (for the badge
  * and countdown) and `couponEligible`.
  */
 export async function applyItemDeals(foods, { at = new Date(), byItem } = {}) {
@@ -102,13 +102,13 @@ export async function applyItemDeals(foods, { at = new Date(), byItem } = {}) {
         let out = { ...food, couponEligible: false };
         const flash = deals.flash;
         if (flash) {
-            const cut = (p, other) => ({
-                price: flashPrice(p, flash),
-                otherPrice: Math.max(num(other), num(p)),
-            });
-            out = { ...out, ...cut(food.price, food.otherPrice) };
+            // Struck through: the price before the deal, so "50% OFF" on the
+            // deal matches the dish (₹150 → ₹75), not the dish's own MRP
+            // (₹200 → ₹75 read as 63% OFF next to a "50% OFF" badge).
+            const cut = (p) => ({ price: flashPrice(p, flash), otherPrice: num(p) });
+            out = { ...out, ...cut(food.price) };
             if (Array.isArray(food.variants)) {
-                out.variants = food.variants.map((v) => ({ ...v, ...cut(v.price, v.otherPrice) }));
+                out.variants = food.variants.map((v) => ({ ...v, ...cut(v.price) }));
             }
         }
         const primary = flash || deals.bogo;
