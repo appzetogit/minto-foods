@@ -36,7 +36,8 @@ export const flashPrice = (price, deal) => {
     const p = num(price);
     const v = num(deal?.discountValue);
     const cut = deal?.discountType === 'flat_price' ? v : (p * v) / 100;
-    return round2(Math.max(0, p - cut));
+    // Whole rupees, like every price on a bill: 50% of ₹45 is ₹23.
+    return Math.round(Math.max(0, p - cut));
 };
 
 const liveDealRows = (ids, at) =>

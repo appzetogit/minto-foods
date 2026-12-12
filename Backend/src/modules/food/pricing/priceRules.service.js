@@ -38,7 +38,8 @@ export function toAppPrice(base, rule) {
     let out;
     switch (rule.rounding) {
         case 'none':
-            out = round2(raw);
+            // No price-ending rule, but still whole rupees: bills carry no paise.
+            out = Math.round(raw);
             break;
         case 'end_9': {
             // Up to the next price ending in 9: ₹215 -> ₹219, ₹221 -> ₹229.

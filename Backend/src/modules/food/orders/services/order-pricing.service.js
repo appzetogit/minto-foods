@@ -32,6 +32,12 @@ export const checkCheckoutTip = (amount, settings = {}) => {
 };
 
 const round2 = (value) => Math.round((Number(value) || 0) * 100) / 100;
+/**
+ * Every amount on a bill is whole rupees: the customer, the restaurant, the
+ * rider and the admin all read the same ₹76, never ₹75.70 in one app and ₹76
+ * in another, and cash on delivery never needs paise.
+ */
+export const rupee = (value) => Math.round(Number(value) || 0);
 
 /**
  * GST on the delivery fee: never charged.
@@ -49,11 +55,11 @@ export function computeDeliveryFeeGst(deliveryFee, ratePercent = 0) {
   const base = Math.max(0, Number(deliveryFee) || 0);
   const rate = Number(ratePercent);
   if (base <= 0 || !Number.isFinite(rate) || rate <= 0) return 0;
-  return round2((base * rate) / 100);
+  return rupee((base * rate) / 100);
 }
 
 const applyDeliveryModePricing = (pricing, deliveryMode, quickSurcharge = 0) => {
-  const surcharge = Math.max(0, Number(quickSurcharge) || 0);
+  const surcharge = Math.max(0, rupee(quickSurcharge));
   const mode = deliveryMode === 'quick' ? 'quick' : 'basic';
   if (mode !== 'quick' || surcharge <= 0) {
     return {
@@ -62,8 +68,8 @@ const applyDeliveryModePricing = (pricing, deliveryMode, quickSurcharge = 0) => 
       quickDeliveryFee: 0,
     };
   }
-  const platformFee = round2((Number(pricing.platformFee) || 0) + surcharge);
-  const total = round2((Number(pricing.total) || 0) + surcharge);
+  const platformFee = rupee((Number(pricing.platformFee) || 0) + surcharge);
+  const total = rupee((Number(pricing.total) || 0) + surcharge);
   return {
     ...pricing,
     platformFee,
@@ -519,7 +525,7 @@ export function resolveUserDeliveryFee(
     const matchedFee = band ? bandFee(band, distanceKm) : null;
     if (Number.isFinite(matchedFee)) {
       return {
-        deliveryFee: withSurge(matchedFee, feeSettings),
+        deliveryFee: rupee(withSurge(matchedFee, feeSettings)),
         distanceKm: Number(distanceKm.toFixed(2)),
         source: 'distance',
         band: bandDetails(band, feeSettings),
@@ -535,7 +541,7 @@ export function resolveUserDeliveryFee(
         .sort((a, b) => Number(a?.max ?? 0) - Number(b?.max ?? 0))
         .pop();
       return {
-        deliveryFee: withSurge(overRangeFee, feeSettings),
+        deliveryFee: rupee(withSurge(overRangeFee, feeSettings)),
         distanceKm: Number(distanceKm.toFixed(2)),
         source: 'distance_over_range',
         band: bandDetails(widest, feeSettings),
@@ -545,7 +551,7 @@ export function resolveUserDeliveryFee(
 
   const fallbackFee = resolveBaseDeliveryFee(feeSettings);
   return {
-    deliveryFee: withSurge(fallbackFee, feeSettings),
+    deliveryFee: rupee(withSurge(fallbackFee, feeSettings)),
     distanceKm: Number.isFinite(distanceKm) ? Number(distanceKm.toFixed(2)) : null,
     source: Number.isFinite(distanceKm) ? 'default_unmatched_range' : 'default',
   };
@@ -716,7 +722,7 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
   const feeSettings = await loadActiveFeeSettings(pricingZoneId);
 
   const packagingFee = 0;
-  const platformFee = Number(feeSettings.platformFee || 0);
+  const platformFee = rupee(feeSettings.platformFee);
 
   const straightLineKm = calculateDistanceKm(restaurant, deliveryAddress);
   const drivingKm = await getDeliveryDistanceKm(restaurant, deliveryAddress);
@@ -787,7 +793,7 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
     distanceKm,
     freeDeliveryAbove: restaurant.freeDeliveryAbove,
   });
-  const deliveryFee = round2(deliveryFeeResult.deliveryFee);
+  const deliveryFee = rupee(deliveryFeeResult.deliveryFee);
   distanceKm = deliveryFeeResult.distanceKm ?? distanceKm;
 
   let discount = 0;
@@ -841,7 +847,7 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
         message: "The items in your cart are under a deal or not eligible for coupons. Add other items to use this coupon.",
       };
     } else if (verdict.ok) {
-      discount = computeOfferDiscount(offer, couponEligibleSubtotal);
+      discount = Math.min(rupee(computeOfferDiscount(offer, couponEligibleSubtotal)), couponEligibleSubtotal);
       appliedCoupon = { code: codeRaw, discount };
     } else if (verdict.code === "min-order" && someExcluded) {
       const short = Math.max(0, (Number(offer?.minOrderValue) || 0) - couponEligibleSubtotal);
@@ -855,11 +861,12 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
   }
 
   // GST is charged on the post-discount item value (discount is already clamped to <= subtotal).
-  // Rounded to paise, not whole rupees: 5% of ₹50 is ₹2.50, which used to bill as ₹3.
+  // Whole rupees like every other amount on the bill (5% of ₹50 = ₹2.50 bills
+  // as ₹3), so the customer and the restaurant see the same figure.
   const gstRate = Number(feeSettings.gstRate || 0);
   const tax =
     Number.isFinite(gstRate) && gstRate > 0
-      ? round2(Math.max(0, subtotal - discount) * (gstRate / 100))
+      ? rupee(Math.max(0, subtotal - discount) * (gstRate / 100))
       : 0;
 
   const deliveryFeeGstRate = resolveDeliveryFeeGstRate(feeSettings);
@@ -867,7 +874,7 @@ export async function calculateOrderPricing(userId, dto, options = {}) {
 
   // The tip is the customer's money for the rider: added to what they pay, and
   // never folded into a fee, so it cannot be mistaken for platform income.
-  const tipAmount = Math.max(0, round2(Number(dto?.tipAmount) || 0));
+  const tipAmount = Math.max(0, rupee(dto?.tipAmount));
   if (tipAmount > 0) {
     // The same rules the after-delivery tip enforces. Settings are only read
     // when a tip is actually being added, so an untipped cart costs nothing.

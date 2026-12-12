@@ -63,7 +63,8 @@ async function getItemCommissionRules(restaurantId) {
   return map;
 }
 
-export function computeRestaurantCommissionAmount(baseAmount, rule) {
+/** `exact`: keep paise, for a line that is summed and rounded with others. */
+export function computeRestaurantCommissionAmount(baseAmount, rule, { exact = false } = {}) {
   const safeBase = Math.max(0, Number(baseAmount) || 0);
   if (!Number.isFinite(safeBase) || safeBase < 0) return 0;
 
@@ -82,8 +83,10 @@ export function computeRestaurantCommissionAmount(baseAmount, rule) {
     commissionAmount = commissionValue;
   }
 
-  // Round to 2 decimals and clamp to [0, base]
-  commissionAmount = Math.round((commissionAmount || 0) * 100) / 100;
+  // Whole rupees, like the bill (12% of ₹125 = ₹15), clamped to [0, base].
+  commissionAmount = exact
+    ? Math.round((commissionAmount || 0) * 100) / 100
+    : Math.round(commissionAmount || 0);
   commissionAmount = Math.max(0, Math.min(commissionAmount, safeBase));
 
   return { commissionAmount, commissionType, commissionValue, baseAmount: safeBase };
@@ -108,9 +111,9 @@ export function sumItemCommissions(lines, itemRules, fallbackRule, cap = Infinit
     // No rate for this dish and no restaurant fallback: that line earns
     // nothing rather than silently inheriting some other dish's rate.
     if (!rule) continue;
-    total += computeRestaurantCommissionAmount(lineBase, rule).commissionAmount;
+    total += computeRestaurantCommissionAmount(lineBase, rule, { exact: true }).commissionAmount;
   }
-  total = Math.round(total * 100) / 100;
+  total = Math.round(total);
   // Never bill more commission than the order was worth.
   return Math.max(0, Math.min(total, Number.isFinite(cap) ? cap : total));
 }

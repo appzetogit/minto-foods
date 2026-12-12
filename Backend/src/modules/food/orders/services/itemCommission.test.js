@@ -62,15 +62,15 @@ test('commission never exceeds the order it is charged against', () => {
     assert.equal(sumItemCommissions(lines, rules([['a', pct(200)]]), null, 100), 100);
 });
 
-test('rounds to paise, not to a floating point tail', () => {
-    // 33.33% of 100 twice is 66.66, not 66.66000000000001.
+test('rounds the order total to whole rupees, not each line', () => {
+    // 33.33% of 100 twice is 66.66 -> 67 (per-line rounding would give 66).
     const lines = [
         { itemId: 'a', price: 100, quantity: 1 },
         { itemId: 'b', price: 100, quantity: 1 },
     ];
     const perItem = rules([['a', pct(33.33)], ['b', pct(33.33)]]);
 
-    assert.equal(sumItemCommissions(lines, perItem, null), 66.66);
+    assert.equal(sumItemCommissions(lines, perItem, null), 67);
 });
 
 test('an empty order carries no commission', () => {
