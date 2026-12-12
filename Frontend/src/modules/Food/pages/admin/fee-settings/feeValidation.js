@@ -19,7 +19,6 @@ export const FEE_FIELDS = [
     { key: "gstRate", label: "GST Rate", max: 100, unit: "%" },
     { key: "deliveryFeeGstRate", label: "Delivery Fee GST Rate", max: 100, unit: "%" },
     { key: "codMaxOrderValue", label: "Cash on Delivery limit", max: MAX_AMOUNT, unit: "₹" },
-    { key: "freeBaseDeliveryAbove", label: "Free delivery above", max: MAX_AMOUNT, unit: "₹" },
 ];
 
 /**

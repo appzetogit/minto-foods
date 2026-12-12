@@ -122,7 +122,6 @@ export default function FeeSettings() {
     deliveryFeeGstRate: "",
     deliveryDistanceMode: "",
     roadDistanceCapFactor: "",
-    freeBaseDeliveryAbove: "",
   })
   // Which scope is being edited. "" is the global default that applies to any
   // zone without fees of its own.
@@ -165,7 +164,6 @@ export default function FeeSettings() {
           deliveryFeeGstRate: response.data.data.feeSettings.deliveryFeeGstRate ?? "",
           deliveryDistanceMode: response.data.data.feeSettings.deliveryDistanceMode ?? "",
           roadDistanceCapFactor: response.data.data.feeSettings.roadDistanceCapFactor ?? "",
-          freeBaseDeliveryAbove: response.data.data.feeSettings.freeBaseDeliveryAbove ?? "",
         })
       } else if (response.data.success && response.data.data.feeSettings === null) {
         setScopeConfigured(false)
@@ -182,7 +180,6 @@ export default function FeeSettings() {
           deliveryFeeGstRate: "",
           deliveryDistanceMode: "",
           roadDistanceCapFactor: "",
-          freeBaseDeliveryAbove: "",
         })
       }
     } catch (error) {
@@ -257,9 +254,6 @@ export default function FeeSettings() {
         // Without this a zone edit would land on the global row and change
         // the fees for every zone that inherits it.
         zoneId: selectedZoneId || null,
-        // Blank on a zone = follow the global value; 0 = campaign off.
-        freeBaseDeliveryAbove:
-          settingsToSave.freeBaseDeliveryAbove === "" ? null : Number(settingsToSave.freeBaseDeliveryAbove),
         // Order limits apply to every zone, so they are saved from the default
         // view only. Blank COD limit = the ₹2000 default.
         ...(selectedZoneId
@@ -297,7 +291,6 @@ export default function FeeSettings() {
             deliveryFeeGstRate: saved.deliveryFeeGstRate ?? "",
             deliveryDistanceMode: saved.deliveryDistanceMode ?? "",
             roadDistanceCapFactor: saved.roadDistanceCapFactor ?? "",
-            freeBaseDeliveryAbove: saved.freeBaseDeliveryAbove ?? "",
           })
         }
         return true
@@ -920,30 +913,6 @@ export default function FeeSettings() {
                   </p>
                   {feeErrors.platformFee ? (
                     <p className="text-xs font-medium text-red-600">{feeErrors.platformFee}</p>
-                  ) : null}
-                </div>
-
-                {/* Free delivery campaign: waives the band's base fee only */}
-                <div className="space-y-2">
-                  <label className="block text-sm font-semibold text-slate-700">
-                    Free Delivery Above (₹)
-                  </label>
-                  <input
-                    type="number"
-                    value={feeSettings.freeBaseDeliveryAbove}
-                    onChange={(e) => setFee("freeBaseDeliveryAbove", e.target.value)}
-                    onKeyDown={blockExponent}
-                    min="0"
-                    step="1"
-                    className={feeInputClass("freeBaseDeliveryAbove")}
-                    placeholder={selectedZoneId ? "Blank = same as global" : "e.g. 199 (blank or 0 = off)"}
-                  />
-                  <p className="text-xs text-slate-500">
-                    When the item total reaches this amount, the base fee of the distance range (User Delivery Fee above) is waived. The per-km extra beyond the range start is still charged, and rider pay does not change.
-                    {selectedZoneId ? " Blank follows the global value; 0 turns it off for this zone only." : " Applies to every zone that has no value of its own."}
-                  </p>
-                  {feeErrors.freeBaseDeliveryAbove ? (
-                    <p className="text-xs font-medium text-red-600">{feeErrors.freeBaseDeliveryAbove}</p>
                   ) : null}
                 </div>
 

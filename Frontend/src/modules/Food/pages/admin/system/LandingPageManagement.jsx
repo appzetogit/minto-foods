@@ -1533,10 +1533,6 @@ export default function LandingPageManagement() {
   // line here; deleting the panels would not be.
   const tabs = [
     { id: 'explore-more', label: 'Explore More', icon: Layout },
-    // Back by request: these banners are live on the home page, and without
-    // their tabs nobody could change or remove them.
-    { id: 'top-banners', label: 'Top Banners', icon: ImageIcon },
-    { id: 'banners', label: 'Hero Banners', icon: Megaphone },
   ]
 
   const exploreMoreTabs = [

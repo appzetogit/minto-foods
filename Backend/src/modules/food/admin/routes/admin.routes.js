@@ -249,7 +249,6 @@ router.get(
 );
 router.get('/customers/:id', adminController.getCustomerById);
 router.patch('/customers/:id/status', adminController.updateCustomerStatus);
-router.patch('/customers/:id/cod-block', adminController.updateCustomerCodBlock);
 
 // ----- Safety / Emergency Reports -----
 router.get('/safety-emergency-reports', adminController.getSafetyEmergencyReports);
@@ -469,7 +468,6 @@ router.delete('/item-deals/:id', itemDeals.adminDelete);
 router.get('/offers', adminController.getAllOffers);
 router.post('/offers', adminController.createAdminOffer);
 router.patch('/offers/:id/cart-visibility', adminController.updateAdminOfferCartVisibility);
-router.patch('/offers/:id/public', adminController.updateAdminOfferPublic);
 router.patch('/offers/:id/category', adminController.updateAdminOfferCategory);
 router.delete('/offers/:id', adminController.deleteAdminOffer);
 

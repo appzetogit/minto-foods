@@ -47,7 +47,6 @@ const createOfferSchema = z.object({
     activeFromTime: z.string().optional(),
     activeToTime: z.string().optional(),
     newToRestaurantOnly: z.boolean().optional(),
-    isPublic: z.boolean().optional(),
 });
 
 const IST = '+05:30';
@@ -100,7 +99,6 @@ export const validateCreateOfferDto = (body) => {
         activeFromTime: hasTime(body?.activeFromTime) ? body.activeFromTime.trim() : undefined,
         activeToTime: hasTime(body?.activeToTime) ? body.activeToTime.trim() : undefined,
         newToRestaurantOnly: body?.newToRestaurantOnly !== undefined ? Boolean(body.newToRestaurantOnly) : undefined,
-        isPublic: body?.isPublic !== undefined ? Boolean(body.isPublic) : undefined,
     };
 
     const result = createOfferSchema.safeParse(normalized);
@@ -223,7 +221,6 @@ export const validateCreateOfferDto = (body) => {
         activeFromTime: from || null,
         activeToTime: to || null,
         newToRestaurantOnly: data.newToRestaurantOnly === true,
-        isPublic: data.isPublic !== false,
         category: normalizeOfferCategory(body?.category),
     };
 };

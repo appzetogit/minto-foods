@@ -85,7 +85,6 @@ export async function getAllOffers(_query = {}) {
             // date has passed reads inactive even before the sweep runs.
             status: isExpired ? 'inactive' : o.status || 'active',
             showInCart: o.showInCart !== false,
-            isPublic: o.isPublic !== false,
             category: o.category || null,
             endDate: o.endDate || null,
             minOrderValue: num(o.minOrderValue),
@@ -138,8 +137,6 @@ export async function createAdminOffer(body = {}) {
                         ? 'inactive'
                         : 'active',
                 showInCart: true,
-                // false = a private code (influencer), listed nowhere.
-                isPublic: body.isPublic !== false,
                 createdByRole: 'ADMIN',
                 // An admin campaign is platform-funded by default.
                 adminBearPercentage: body.adminBearPercentage ?? 100,
@@ -202,17 +199,6 @@ export async function updateAdminOfferCartVisibility(offerId, itemId, showInCart
     });
     if (!count) return null;
 
-    return prisma.foodOffer.findUnique({ where: { id: String(offerId) } });
-}
-
-/** Public = listed in the apps and website; private = works only when typed. */
-export async function updateAdminOfferPublic(offerId, isPublic) {
-    if (!isId(offerId)) return null;
-    const { count } = await prisma.foodOffer.updateMany({
-        where: { id: String(offerId) },
-        data: { isPublic: Boolean(isPublic) },
-    });
-    if (!count) return null;
     return prisma.foodOffer.findUnique({ where: { id: String(offerId) } });
 }
 

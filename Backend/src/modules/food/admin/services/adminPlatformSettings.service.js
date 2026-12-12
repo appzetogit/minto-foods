@@ -47,7 +47,6 @@ const serializeFeeSettings = (doc) => {
         deliveryFeeGstRate: null,
         riderMinPayPerTrip: num(doc.riderMinPayPerTrip),
         codMaxOrderValue: num(doc.codMaxOrderValue),
-        freeBaseDeliveryAbove: num(doc.freeBaseDeliveryAbove),
         maxItemQuantity: doc.maxItemQuantity ?? null,
         deliveryDistanceMode: doc.deliveryDistanceMode || null,
         roadDistanceCapFactor: num(doc.roadDistanceCapFactor),
@@ -92,8 +91,7 @@ const feeColumns = (body = {}, { isDefaultRow = false } = {}) => {
         else if (body.codMaxOrderValue !== undefined) data.codMaxOrderValue = Number(body.codMaxOrderValue);
         if (body.maxItemQuantity !== undefined) data.maxItemQuantity = Number(body.maxItemQuantity);
     }
-    // Per zone: each row (default or a zone's) keeps its own campaign value.
-    for (const key of ['deliveryFee', 'platformFee', 'quickDeliveryFee', 'gstRate', 'riderMinPayPerTrip', 'freeBaseDeliveryAbove']) {
+    for (const key of ['deliveryFee', 'platformFee', 'quickDeliveryFee', 'gstRate', 'riderMinPayPerTrip']) {
         if (body[key] === null) data[key] = null;
         else if (body[key] !== undefined) data[key] = Number(body[key]);
     }

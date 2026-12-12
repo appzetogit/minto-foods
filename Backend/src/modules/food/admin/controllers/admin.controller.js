@@ -66,27 +66,6 @@ export async function updateCustomerStatus(req, res, next) {
     }
 }
 
-export async function updateCustomerCodBlock(req, res, next) {
-    try {
-        const { id } = req.params;
-        if (!isId(id)) {
-            return res.status(400).json({ success: false, message: 'Invalid customer id' });
-        }
-        const customer = await adminService.updateCustomerCodBlock(id, {
-            blocked: req.body?.blocked,
-            reason: req.body?.reason,
-        });
-        if (!customer) return res.status(404).json({ success: false, message: 'Customer not found' });
-        res.status(200).json({
-            success: true,
-            message: customer.codBlocked ? 'Cash on delivery blocked for this customer' : 'Cash on delivery allowed again',
-            data: { customer },
-        });
-    } catch (error) {
-        next(error);
-    }
-}
-
 // ----- Safety / Emergency Reports -----
 export async function getSafetyEmergencyReports(req, res, next) {
     try {
@@ -788,20 +767,6 @@ export async function createAdminOffer(req, res, next) {
         const body = validateCreateOfferDto(req.body || {});
         const created = await adminService.createAdminOffer(body);
         res.status(201).json({ success: true, message: 'Offer created successfully', data: { offer: created } });
-    } catch (error) {
-        next(error);
-    }
-}
-
-export async function updateAdminOfferPublic(req, res, next) {
-    try {
-        const offer = await adminService.updateAdminOfferPublic(req.params.id, req.body?.isPublic === true);
-        if (!offer) return res.status(404).json({ success: false, message: 'Offer not found' });
-        res.status(200).json({
-            success: true,
-            message: offer.isPublic ? 'Coupon is listed for customers' : 'Coupon is private: it works only when typed',
-            data: { offer },
-        });
     } catch (error) {
         next(error);
     }

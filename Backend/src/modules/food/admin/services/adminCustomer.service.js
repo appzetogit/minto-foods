@@ -1,7 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../../../config/prisma.js';
 import { isId } from '../../../../utils/helpers.js';
-import { ValidationError } from '../../../../core/auth/errors.js';
 
 /**
  * The admin customer list, extracted from admin.service.js.
@@ -15,7 +14,6 @@ import { ValidationError } from '../../../../core/auth/errors.js';
 const CUSTOMER_SELECT = {
     id: true, name: true, email: true, phone: true, countryCode: true,
     isVerified: true, isActive: true, profileImage: true,
-    codBlocked: true, codBlockedReason: true, codBlockedAt: true,
     createdAt: true, updatedAt: true,
 };
 
@@ -89,9 +87,6 @@ const serializeCustomer = (user, stats) => ({
     status: user.isActive !== false,
     isActive: user.isActive !== false,
     isVerified: user.isVerified === true,
-    codBlocked: user.codBlocked === true,
-    codBlockedReason: user.codBlockedReason || '',
-    codBlockedAt: user.codBlockedAt || null,
     totalOrder: stats?.totalOrder || 0,
     totalOrderAmount: stats?.totalOrderAmount || 0,
     joiningDate: user.createdAt,
@@ -287,26 +282,6 @@ export async function getCustomerById(id) {
             createdAt: o.createdAt,
         })),
     };
-}
-
-/**
- * Blacklists a customer for cash on delivery (a defaulter), with the reason
- * the admin gives. They can still order and pay online. Unblocking clears it.
- */
-export async function updateCustomerCodBlock(id, { blocked, reason } = {}) {
-    if (!isId(id)) return null;
-    const on = Boolean(blocked);
-    const why = String(reason || '').trim().slice(0, 300);
-    if (on && !why) throw new ValidationError('Give a reason for blocking cash on delivery');
-    const { count } = await prisma.foodUser.updateMany({
-        where: { id: String(id) },
-        data: on
-            ? { codBlocked: true, codBlockedReason: why, codBlockedAt: new Date() }
-            : { codBlocked: false, codBlockedReason: '', codBlockedAt: null },
-    });
-    if (!count) return null;
-    const user = await prisma.foodUser.findUnique({ where: { id: String(id) }, select: CUSTOMER_SELECT });
-    return serializeCustomer(user);
 }
 
 export async function updateCustomerStatus(id, isActive) {
