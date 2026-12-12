@@ -31,7 +31,7 @@ import { setRestaurantCommissionForRestaurant } from '../admin/services/adminCom
 test('rounding: nearest rupee, exact, and up to a price ending in 9', () => {
     assert.equal(toAppPrice(200, { percent: 10, rounding: 'nearest_1' }), 220);
     assert.equal(toAppPrice(199, { percent: 10, rounding: 'nearest_1' }), 219); // 218.9
-    assert.equal(toAppPrice(199, { percent: 10, rounding: 'none' }), 218.9);
+    assert.equal(toAppPrice(199, { percent: 10, rounding: 'none' }), 219); // whole rupees: bills carry no paise
     assert.equal(toAppPrice(195.45, { percent: 10, rounding: 'end_9' }), 219); // 215.0 -> 219
     assert.equal(toAppPrice(201, { percent: 10, rounding: 'end_9' }), 229); // 221.1 -> 229
     assert.equal(toAppPrice(181, { percent: 10, rounding: 'end_9' }), 209); // 199.1 -> 209 (always up)
