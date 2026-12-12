@@ -1,0 +1,1 @@
+ALTER TABLE "food_user_addresses" ADD COLUMN IF NOT EXISTS "contactName" VARCHAR(60) NOT NULL DEFAULT '';
